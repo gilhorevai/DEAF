@@ -1,3 +1,19 @@
+# DEAF
+
+**DEAF** is an open firmware for the M-VAVE FM-1 for making sample-based hip-hop beats and drum loops, with
+automatic chord playing, behind an original retro shooter / war-game "BUNKER HUD" interface. Work in progress.
+
+- Built on [Felucca](https://github.com/hugelton/Felucca) by Hügelton Instruments (GPL-3.0-only).
+- Sampler and beat features ported from [PIGEON](https://github.com/TheShrimpBlimp/pigeon) by The Shrimp Blimp (GPL-3.0-only).
+- Chord features ported from [CoralFlower](https://github.com/FicusFicusov/CoralFlower) by FicusFicusov and
+  [ChoralRoot](https://github.com/Quixotic7) by Quixotic7 (GPL-3.0-only).
+- DEAF is GPL-3.0-only, with no warranty. Package identity `FM-1_966`. Rescue mode: hold OCT- at power-on.
+
+Every push builds `deaf.fwsc` on GitHub Actions (see the Actions tab, artifact "packages").
+The rest of this file is Felucca's original README, kept for reference.
+
+---
+
 # Felucca
 
 [![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)

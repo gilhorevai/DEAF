@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# DEAF firmware build: every push to main, every pull request and every v* tag builds deaf.fwsc on GitHub
+# (JieLi Linux toolchain, via the community's reviewed fm1-build workflow). A tag also publishes a release.
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  build:
+    uses: zvenson/fm1-build/.github/workflows/build.yml@v1
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    with:
+      build: |
+        git submodule update --init --recursive
+        python3 -m pip install fonttools
+        if [ "${GITHUB_REF_TYPE}" = tag ]; then ./build.sh --release "${GITHUB_REF_NAME#v}"; else ./build.sh; fi
+      packages: build/deaf*.fwsc
+      test: sh tests/run_tests.sh
+      tests-block: false
