@@ -56,6 +56,11 @@ int main(void)
             ui.home = 0; ui.force = 1; ui_draw(); ui_home_view = 0u;
         }
     }
+    reset();                                         /* SCL CHR: the bottom keys are still in a key (C major), as CoralFlower's */
+    trk[0].p[P_SCALE] = 0; trk[0].p[P_ROOT] = 0;
+    keys(1u << key_of_lower(5));
+    bad += check("SCL CHR: the sixth bottom key is D (a scale step above the tonic), not C#", coral_n[0] == 1u && coral_on[0][0] % 12u == 2u);
+    keys(0);
     reset();
     keys(1u << r);
     n1 = ngated(&trk[0]);

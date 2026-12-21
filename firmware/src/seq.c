@@ -796,7 +796,7 @@ static void coral_sync(track_t *t, uint32_t ti)                  /* KEY / SCALE 
     deaf_chord_cfg_t cfg = coral[ti].cfg;
     uint32_t sc = (uint32_t)clamp(t->p[P_SCALE], 0, 15);
     cfg.tonic = (uint8_t)(((uint32_t)t->p[P_ROOT] % 12u + 12u) % 12u);
-    cfg.scale = CORAL_SCALE[sc];
+    cfg.scale = sc ? CORAL_SCALE[sc] : DEAF_SC_MAJOR;            /* CoralFlower's bottom keys are always in a key: SCL CHR plays MAJOR */
     if (cfg.tonic != coral[ti].cfg.tonic || cfg.scale != coral[ti].cfg.scale)
         deaf_chord_config(&coral[ti], &cfg);
 }
