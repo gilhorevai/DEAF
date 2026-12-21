@@ -88,6 +88,8 @@ static int ed_smp_erase(uint32_t k, uint32_t all)  /* header sector, or the whol
     uint32_t i, took;
     int rc = 0;
     usr_nz[k] = 0;
+    slc_user_scan(k, 0);
+    smp_user_gen++;
     for (i = 0; i < 16u; i++)
         usr_zone[k][i].n = 0;                     /* a sounding voice ends instead of reading 0xFF */
     for (i = 0; i < (all ? SMP_USER_SIZE / 0x1000u : 1u) && !rc; i++) {
@@ -99,6 +101,9 @@ static int ed_smp_erase(uint32_t k, uint32_t all)  /* header sector, or the whol
     return rc;
 }
 static int ed_flash_stop(void);
+#if FELUCCA_KO_STORAGE
+#include "ko_bank_editor.c"
+#endif
 static int ed_smp_end(uint32_t k, const uint8_t *a, uint32_t na)
 {
     const smp_user_hdr_t *h = (const smp_user_hdr_t *)ed_smp_buf;
@@ -384,9 +389,32 @@ static void ed_motion_reply(uint32_t k, uint32_t rc, uint32_t kinds, uint32_t fu
             j++;
         }
 }
+/* Browser controller: RAM-only, expires without a keepalive. No flash writes. */
+static uint32_t ed_controller_until, ed_controller_last, ed_controller_buttons, ed_controller_keys, ed_controller_master;
+static int ed_controller_poll(void)
+{
+    if ((int32_t)(fm1_ms-ed_controller_until)>=0) {
+        panel_controller_poll=0; kb_boot_hold=0; return 0;
+    }
+    if (fm1_ms-ed_controller_last<15u) return 1;
+    ed_controller_last=fm1_ms;
+    uint32_t buttons=0, keys=fm1_in.notes, master=panel_controller_master, moved=0;
+    int32_t enc[NE];
+    for (uint32_t b=0;b<NB;b++) buttons|=((fm1_in.buttons>>panel.btn[b])&1u)<<b;
+    for (uint32_t e=0;e<NE;e++) {enc[e]=clamp(panel_enc(e),-63,63);moved|=enc[e]!=0;}
+    if (!moved && buttons==ed_controller_buttons && keys==ed_controller_keys && master==ed_controller_master) return 1;
+    ed_controller_buttons=buttons;ed_controller_keys=keys;ed_controller_master=master;
+    ed_begin(111); ed_b(1);
+    ed_b(buttons);ed_b(buttons>>7);
+    for (uint32_t j=0;j<4;j++) ed_b(keys>>(j*7));
+    for (uint32_t e=0;e<NE;e++) ed_b(enc[e]+64);
+    ed_b(master);ed_b(master>>7);ed_send();
+    return 1;
+}
 static int ed_args_ok(uint32_t cmd, const uint8_t *a, uint32_t n)
 {
     switch (cmd) {
+    case 110: return n==1u && a[0]<=1u;
     case ED_INFO: case ED_DUMP: case ED_SMP_INFO: case ED_PING:
     case ED_UI_STATE: case ED_UI_PALETTES: case ED_LEARN_GET: case ED_PALETTE_GET:
         return !n;
@@ -439,9 +467,29 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         (cmd >= ED_FM6B_BEGIN && cmd <= ED_FM6B_END))
         autosave_hold();                                /* (a transfer: no autosave meanwhile, project.c) */
     ed_begin(cmd);
+    if (cmd==110) {
+        if (na!=1u || a[0]>1u) {ed_b(1);ed_send();return;}
+        if (a[0]) {
+            if (!panel_controller_poll) {
+                seq_stop();for(uint32_t k=0;k<NTRK;k++) trk_all_off(&trk[k]);
+                kb_boot_hold=1;ed_controller_buttons=ed_controller_keys=ed_controller_master=~0u;
+                panel_controller_poll=ed_controller_poll;
+            }
+            ed_controller_until=fm1_ms+1500u;
+        } else {panel_controller_poll=0;kb_boot_hold=0;}
+        ed_b(0);ed_b(1);ed_send();return;
+    }
+#if FELUCCA_KO_STORAGE
+    if (ko_bank_handle(cmd,a,na)) { ed_send(); return; }
+    if ((ko_bank_active || ko_upload_total) && cmd >= ED_SMP_BEGIN && cmd <= ED_SMP_ERASE) {
+        ed_b(na ? a[0] : 0); ed_b(6); ed_send(); return;
+    }
+#endif
     if (ed_ui_handle(cmd, a, na)) { ed_send(); return; }
     if (ed_backup_handle(cmd, a, na)) { ed_send(); return; }
+#if !FELUCCA_SAMPLER_ONLY
     if (ed_fm6_handle(cmd, a, na)) { ed_send(); return; }
+#endif
     if (ed_menu_handle(cmd, a, na)) { ed_send(); return; }
     if (ed_learn_handle(cmd, a, na)) { ed_send(); return; }
     if (ed_palette_handle(cmd, a, na)) { ed_send(); return; }
@@ -465,7 +513,11 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         break;
     }
     case ED_INFO:
+#if FELUCCA_KO
+        ed_str(FW_DISPLAY_NAME " " FW_DISPLAY_VERSION,24);
+#else
         ed_str("FELUCCA " FELUCCA_VERSION, 24);
+#endif
         ed_b(NENGINES);
         ed_b(P_COUNT);
         ed_b(G_COUNT);
@@ -654,7 +706,18 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
             ed_str(nm, 8);
             ed_b(usr_nz[i] ? (h->data_len + 1023u) / 1024u : 0u);
         }
+#if FELUCCA_KO
+        ed_b(0x4B); ed_b(1); /* K, paired-song protocol version */
+#endif
         break;
+#if FELUCCA_SAMPLER_ONLY
+    case ED_UP_LIST:
+        ed_b(na?a[0]:0);ed_b(0);ed_b(0);break;
+    case ED_UP_GET:
+        return; /* No synth preset namespace in PIGEON. Raw backups remain supported. */
+    case ED_UP_PUT:case ED_UP_STORE:case ED_UP_LOAD:case ED_UP_ERASE:
+        ed_b(na?a[0]:0);ed_b(1);break;
+#else
     case ED_UP_LIST: {                                     /* start, count -> start, count, total, per slot: used, engine, name;
                                                             * (1.2) then per slot its category (category.c CAT_*, 0 unused):
                                                             * after the entries, so an older editor stops before them */
@@ -764,6 +827,7 @@ static void ed_handle(const uint8_t *f, uint32_t n)   /* f: the bytes between F0
         ed_b(a[0]);
         ed_b(a[0] >= UP_SLOTS ? 1u : ed_flash_stop() || up_put(a[0], 0) ? 2u : 0u);
         break;
+#endif
     case ED_WATCH: {                                       /* on -> on */
         uint32_t keep, v4was = ed_w.v4;
         if (na < 1u)

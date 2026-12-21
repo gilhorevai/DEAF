@@ -15,7 +15,7 @@
  * the slices shown into the slot's MAN table (eng_slice.c) and sets DIV to MAN; later edits change that table (the
  * audio side switches tables between notes). Leaving the page saves them with the sample (slice_store.c, once
  * stopped). Included by ui.c (before the action pages); the cards: ui_draw.c, the waveform: ui_graph.c. */
-#if FELUCCA_SLICE
+#if FELUCCA_SLICE && !FELUCCA_SAMPLER_ONLY
 #define SP_COLS 216u                                 /* the waveform's columns (the panel's x 12..227) */
 static struct {
     uint8_t sel;                                     /* the marker: slice 0..n - 1, n = END */
@@ -231,6 +231,24 @@ static void slice_env(uint32_t a, uint32_t b)
     if (!s || (sp.env_a == a && sp.env_b == b && sp.env_len == len && sp.env_src == src &&
                sp.env_gen == smp_user_gen))
         return;
+#if FELUCCA_KO_STORAGE
+    if (ko_compressed(s)) {
+        const ko_bank_hdr_t *bank=s==&slc_usr[2] ? &ko_bank_second : &ko_bank;
+        for (c = 0; c < SP_COLS; c++) {
+            uint32_t start = a+(c*(b-a))/SP_COLS, end = a+((c+1u)*(b-a))/SP_COLS;
+            uint32_t q0 = (uint32_t)(((uint64_t)start*bank->wave_bins)/len);
+            uint32_t q1 = (uint32_t)(((uint64_t)end*bank->wave_bins)/len);
+            int32_t lo = 127, hi = -128;
+            if (q1 >= bank->wave_bins) q1 = bank->wave_bins-1;
+            for (uint32_t q = q0; q <= q1; q++) {
+                int32_t l = (int8_t)ko_bank_byte(bank->wave_off+q*2), h = (int8_t)ko_bank_byte(bank->wave_off+q*2+1);
+                lo = l < lo ? l : lo; hi = h > hi ? h : hi;
+            }
+            sp.lo[c] = (int8_t)clamp(lo,-64,63); sp.hi[c] = (int8_t)clamp(hi,-64,63);
+        }
+    } else
+#endif
+    {
     slc_dec_at(&d, a, slc_state_at(s, a));
     for (c = 0; c < SP_COLS; c++) {
         int32_t lo = 32767, hi = -32768;
@@ -242,6 +260,7 @@ static void slice_env(uint32_t a, uint32_t b)
         } while (d.pos < e);
         sp.lo[c] = (int8_t)(lo >> 9);
         sp.hi[c] = (int8_t)(hi >> 9);
+    }
     }
     sp.env_a = a;
     sp.env_b = b;

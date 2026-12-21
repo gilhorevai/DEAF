@@ -12,17 +12,32 @@
  * that runs on across notes and switches stays outside (WHEEL's wheels, GRAIN's random numbers).
  * Sized by the largest, ADPCM when it is built (else PHYS, 3 x SYMP's slot); an engine that needs more than ENG_MEM_PART grows it for
  * every part (x NPART of the pool). Zero-initialised pool section: main.c fm1_cstart clears it. */
-#if FELUCCA_ADPCM
+#if FELUCCA_SAMPLER_ONLY && FELUCCA_ADPCM
+#error "the sampler profile builds without the ADPCM engine"
+#endif
+#if FELUCCA_SAMPLER_ONLY
+/* (PIGEON) sampler tracks only: song-track caches plus crossfade metadata; no PHYS workspace */
+#define ENG_MEM_PART 12448u
+#elif FELUCCA_ADPCM
 #define ENG_MEM_PART 13344u    /* ADPCM: its 192 ms echo line, 8 voices and the DSP (13288 B; the host's pointers 13320) */
 #else
 #define ENG_MEM_PART 12888u
 #endif
-static union {
-    uint64_t align;
-    uint8_t b[ENG_MEM_PART];
-} eng_mem[NPART] __attribute__((section(".pool")));
-static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in the region, 0 = none (zeros) */
+#define ENG_MEM_PARTS (FELUCCA_SAMPLER_ONLY ? SAMPLER_PARTS : NPART)
+typedef union {uint64_t align;uint8_t b[ENG_MEM_PART];} eng_mem_t;
+#if FELUCCA_SAMPLER_ONLY
+/* Song-track caches belong only to song tracks. Retain reverse windows for a legacy SLICE kit, although the normal
+ * kit uses memory-free SAMPLE. Track 4 (DEAF's CHORD track) plays SAMPLE: no region */
+#define ENG_KIT_MEM 1024u
+static eng_mem_t eng_mem[1u+FELUCCA_KO_DUAL] __attribute__((section(".pool")));
+static union {uint64_t align;uint8_t b[ENG_KIT_MEM];} eng_kit_mem __attribute__((section(".pool")));
+static void *eng_mem_ptr(uint32_t p){return p>=ENG_MEM_PARTS?0:p==1?eng_kit_mem.b:eng_mem[p==2].b;}
+#define ENG_MEM(p) eng_mem_ptr(p)
+#else
+static eng_mem_t eng_mem[ENG_MEM_PARTS] __attribute__((section(".pool")));
 #define ENG_MEM(p) ((void *)eng_mem[p].b)  /* part p's region (p < NPART) */
+#endif
+static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in the region, 0 = none (zeros) */
 #define ENG_MEM_FITS(name, size) _Static_assert((size) <= ENG_MEM_PART, name " state over ENG_MEM_PART")
 
 #include "../engines/src/eng_analog.c"   /* Felucca-Engines (MIT): ANALOG LOFI TRIO WHEEL NOISE */
@@ -43,12 +58,33 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #endif
 #if FELUCCA_SLICE
 #include "eng_slice.c"
+#if FELUCCA_KO
+#include "ko.c"
+#endif
 #endif
 #if FELUCCA_ADPCM
 #include "eng_adpcm.c"           /* ADPCM: BRR waves and an FIR echo, its DSP ported from snes_spc (adpcm_dsp.c, LGPL-2.1+) */
 #endif
 
 /* the editor protocol, user presets and projects store these indices: append, never reorder */
+#if FELUCCA_SAMPLER_ONLY
+static void sampler_unavailable_note(struct track *t, voice_t *v) { (void)t; v->active=0; }
+static void sampler_unavailable_render(struct track *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
+{ (void)t; (void)out; (void)n; (void)m; v->active=0; }
+/* Retain serialized engine slots, but neither synth DSP nor factory presets. */
+static const engine_t ENG_SAMPLER_UNAVAILABLE = {
+    .name="UNAVAIL", .page_title={"UNAVAILABLE","UNAVAILABLE"},
+    .note_on=sampler_unavailable_note, .render=sampler_unavailable_render,
+    .knob={P_E0,P_E1,P_E2,P_E3},
+};
+static const engine_t *const ENGINES[NENGINES] = {
+    &ENG_SAMPLER_UNAVAILABLE, &ENG_SAMPLER_UNAVAILABLE, &ENG_SAMPLER_UNAVAILABLE,
+    &ENG_SAMPLER_UNAVAILABLE, &ENG_SAMPLE, &ENG_SAMPLER_UNAVAILABLE,
+    &ENG_SAMPLER_UNAVAILABLE, &ENG_SAMPLER_UNAVAILABLE, &ENG_SAMPLER_UNAVAILABLE,
+    &ENG_SAMPLER_UNAVAILABLE, &ENG_SAMPLER_UNAVAILABLE, &ENG_SAMPLER_UNAVAILABLE,
+    &ENG_SAMPLER_UNAVAILABLE, &ENG_SLICE,
+};
+#else
 static const engine_t *const ENGINES[NENGINES] = {
     &ENG_ANALOG,                 /* 0 */
 #if FELUCCA_FM4
@@ -74,6 +110,7 @@ static const engine_t *const ENGINES[NENGINES] = {
     &ENG_ADPCM,                  /* 14 (ENGI_ADPCM; FELUCCA_ADPCM=0 builds without it) */
 #endif
 };
+#endif
 
 /* a track's engine number as an index (the audio paths: a compare, cheaper than % NENGINES; a bad number: 0) */
 static inline uint32_t eng_idx(uint32_t e) { return e < NENGINES ? e : 0u; }
@@ -85,10 +122,14 @@ static void eng_mem_claim(const track_t *t)
 {
     uint32_t p = (uint32_t)(t - trk), e, k, n;
     uint32_t *w;
-    if (p >= NPART)
+    if (p >= ENG_MEM_PARTS)
         return;
     e = eng_idx(t->engine);
     n = ENGINES[e]->mem;
+#if FELUCCA_SAMPLER_ONLY
+    /* SLICE advertises full song caches, but the kit only owns reverse windows. */
+    if(p==1 && n>ENG_KIT_MEM)n=ENG_KIT_MEM;
+#endif
     if (!n || eng_mem_owner[p] == e + 1u)
         return;
     w = (uint32_t *)ENG_MEM(p);
@@ -98,7 +139,7 @@ static void eng_mem_claim(const track_t *t)
 }
 
 /* the sample source a track's sound plays that has no data (SAMPLE's SET, GRAIN's SRC, SLICE's SRC: an empty or
- * invalid user slot, a set or PIANO this build lacks): its name (it plays a sine: eng_sample.c smp_sine), 0 = none;
+ * invalid user slot, a set or PIANO this build lacks): its name (it stays silent), 0 = none;
  * *code a small number for it (1.., per engine and source) so the UI says it once (ui_input.c sample_notice) */
 static uint8_t snd_said[NTRK];   /* per track: the code last said, 0 = none (a project load clears them: said again) */
 static const char *snd_missing(const track_t *t, uint32_t *code)
@@ -122,6 +163,9 @@ static const char *snd_missing(const track_t *t, uint32_t *code)
  * engine indices, never DIGITAL's reserved 1 (with FELUCCA_FM4 it follows FM6). The indices stay as they are (the
  * stores and the protocol hold them); only this table orders them */
 static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
+#if FELUCCA_SAMPLER_ONLY
+    13, 4,
+#else
     0,                           /* ANALOG */
     12,                          /* FM6 */
 #if FELUCCA_FM4
@@ -140,7 +184,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
 
 /* the engines one can pick (engine 1 only with FELUCCA_FM4), in ENGINE_ORDER: eng_ok(e), the n-th of them
  * eng_vis(n), e's place among them eng_rank(e), the next / previous one eng_step(e, dir) (wraps) */
-static int eng_ok(uint32_t e) { return e < NENGINES && (FELUCCA_FM4 || e != ENGI_DIGITAL); }
+static int eng_ok(uint32_t e) { return FELUCCA_SAMPLER_ONLY ? e==4u || e==13u : e < NENGINES && (FELUCCA_FM4 || e != ENGI_DIGITAL); }
 static uint32_t eng_vis(uint32_t n) { return ENGINE_ORDER[n % NENG_SHOWN]; }
 static uint32_t eng_rank(uint32_t e)
 {

@@ -60,3 +60,8 @@ rev_side_mix 8
 track_insert 0
 ins_drive 166
 ins_swept 228
+
+# (PIGEON v0.4) scratch deck: separately compiled render/cache paths.
+# Measured after hoisting block-stable controls; normal slice/reverse budgets above are unchanged.
+ko_scratch_render 183
+ko_scratch_read 50

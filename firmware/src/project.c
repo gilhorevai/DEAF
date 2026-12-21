@@ -163,8 +163,15 @@ _Static_assert(sizeof(project_v5_t) == 3352u && sizeof(project_v6_t) == 3388u, "
  * as song.mch holds it (0..15 its distance up from channel k + 1, 16 OMNI, 17 OFF; 18..31 read as 0), bit 23 set: MIDI IN
  * is TRACK. Then the globals' G_ROUTE holds the block TRACK falls back to (proj_route_fallback: the block its four
  * channels make, else CH1-4), which is all a firmware before 1.5.5 reads (these bytes it never did): a TRACK project plays
- * there as that block. Every project before has them 0: channels 1..4, MIDI IN as its G_ROUTE says */
+ * there as that block. Every project before has them 0: channels 1..4, MIDI IN as its G_ROUTE says.
+ * DEAF sampler profile (FELUCCA_KO): the 115 parameters fill those bytes, so the channels are where PIGEON keeps them,
+ * header bytes 65 and 67 (tracks 1..3; track 4's channel is not stored yet: DEAF phase 2, the CHORD track) */
+#if FELUCCA_KO
+#define PROJ_MIDI_OFF PROJ_FM6_OFF
+#define PROJ_MIDI_CHANNELS 3u
+#else
 #define PROJ_MIDI_OFF (PROJ_FM6_OFF - 3u)
+#endif
 typedef union { uint32_t align; uint8_t raw[PROJ_STORE_SIZE]; } project_store_t;
 _Static_assert(G_COUNT == 27u, "FUN7 globals retain original IDs");
 _Static_assert(sizeof(project_store_t) == 3840u && PROJ_STORE_V7 == sizeof(project_v6_t), "FUN10 / FUN7 sizes");
@@ -556,7 +563,7 @@ static int proj_import_old(project_t *q, const void *b, int n)
                 }
             }
             if (bytes == sizeof *v6) q->chain = c6; else chain_defaults(&q->chain);
-            q->sum = proj_sum(q); proj_drums_to_part(q); proj_phys(q);
+    q->sum = proj_sum(q); proj_drums_to_part(q); proj_phys(q);
             return 1;
         }
     }
@@ -582,6 +589,20 @@ static uint32_t proj_name_get(char *d, const uint8_t *s)   /* its length */
     return i;
 }
 
+#if FELUCCA_KO
+/* (PIGEON) header bytes 65, 67: three 5-bit channels + the TRACK flag (bit 15); G_ROUTE stored as CH1-4 */
+static void proj_midi_pack(uint8_t *b,const project_t *q) {
+    uint32_t v=0;
+    for(uint32_t k=0;k<PROJ_MIDI_CHANNELS;k++) v|=(uint32_t)(q->mch[k]<MCH_N?q->mch[k]:0u)<<(5u*k);
+    if(q->g[G_ROUTE]==ROUTE_TRACK){int16_t r=0;memcpy(b+8+2u*G_ROUTE,&r,2);v|=1u<<15;}
+    b[65]=(uint8_t)v;b[67]=(uint8_t)(v>>8);
+}
+static void proj_midi_unpack(project_t *q,const uint8_t *b) {
+    uint32_t v=b[65]|(uint32_t)b[67]<<8;
+    for(uint32_t k=0;k<PROJ_MIDI_CHANNELS;k++){uint32_t c=(v>>(5u*k))&31u;q->mch[k]=(uint8_t)(c<MCH_N?c:0u);}
+    if(v&0x8000u)q->g[G_ROUTE]=ROUTE_TRACK;
+}
+#else
 /* MIDI IN TRACK (PROJ_MIDI_OFF): G_ROUTE TRACK is stored as the block its channels make (0 1 2 3 + 4n: CH1-4 .. CH13-16),
  * else CH1-4, and the TRACK bit */
 static uint32_t proj_route_fallback(const uint8_t *mch)
@@ -614,6 +635,7 @@ static void proj_midi_unpack(project_t *q, const uint8_t *b)
     if (v >> 23)
         q->g[G_ROUTE] = ROUTE_TRACK;
 }
+#endif
 
 /* A stable serialized schema: first header retains FUN6's fields; at byte66
  * np, format flags, then four byte-param tracks and nine-byte steps; FUN8: the patches at PROJ_FM6_OFF. */
@@ -830,6 +852,7 @@ static void proj_bound(project_t *q)
             if (s->probability >= COND_FIRST + NCOND) s->probability = 0;
         }
         for (i = 0; i < P_COUNT; i++) {
+            if (FELUCCA_SAMPLER_ONLY && !eng_ok(q->t[t].engine % NENGINES)) continue;
             const param_desc_t *d = param_desc_of(q->t[t].engine % NENGINES, i);
             q->t[t].p[i] = (int16_t)param_fit(d, q->t[t].p[i]);   /* (a retired KIT: the kit it plays) */
         }
@@ -1059,6 +1082,10 @@ static int project_restore_runtime(const project_t *input)
     uint32_t i, k;
     if (!proj_ok(input) || !proj_engines_ok(input)) return 1;
     mom_back(0);                                  /* (ui_input.c MOMENTARY: the values as they were, then the load) */
+    #if FELUCCA_KO
+    ko_queue_reset();ko_solo=-1;ko_seq_firing=0;
+    for(uint32_t p=0;p<SAMPLER_PARTS;p++) {ko_seq[p].enabled=ko_seq[p].cursor=0;memset(ko_seq[p].age,0,sizeof ko_seq[p].age);}
+    #endif
     memset(drum_mute, 0, sizeof drum_mute);       /* (1.4.1: the DRUM lanes' mutes, performance state) */
     if (p != input) memcpy(p, input, sizeof *p);
     proj_drums_to_part(p);                              /* a RAM slot of firmware before 1.0 */
@@ -1069,6 +1096,9 @@ static int project_restore_runtime(const project_t *input)
     panic_req = (1u << NTRK) - 1u;
     fm1_irq_off();                                      /* the audio ISR must not see half a project */
     seq_stop();
+#if FELUCCA_KO
+    ko_pattern_commit=255;
+#endif
     transport_req = 0;
     chain_config = p->chain;
     motion = p->motion;
@@ -1089,9 +1119,9 @@ static int project_restore_runtime(const project_t *input)
         t->user = 0;                                    /* (no user preset slot is saved) */
         for (i = 0; i < P_COUNT; i++) {                 /* every value back inside its range (param_fit) */
             const param_desc_t *d = param_desc_of(e, i);
-            t->p[i] = (int16_t)param_fit(d, s->p[i]);
+            t->p[i] = FELUCCA_SAMPLER_ONLY && !eng_ok(e) ? s->p[i] : (int16_t)param_fit(d, s->p[i]);
         }
-        t->preset = (uint8_t)(ENGINES[e]->npresets ? (s->preset >= PROJ_DEF_KEEP ? 0u : s->preset) % ENGINES[e]->npresets : 0u);
+        t->preset = FELUCCA_SAMPLER_ONLY && !eng_ok(e) ? s->preset : (uint8_t)(ENGINES[e]->npresets ? (s->preset >= PROJ_DEF_KEEP ? 0u : s->preset) % ENGINES[e]->npresets : 0u);
         memcpy(t->step, s->step, sizeof t->step);
         proj_steps(t->step);
         {   /* the project's own FM6 patch, never reloaded from SLOT: F n if it is that factory patch, else OWN */
@@ -1111,10 +1141,10 @@ static int project_restore_runtime(const project_t *input)
     for (k = 0; k < NTRK; k++) {                        /* the power-on sounds: format 1 (tracks 2..4), old drums */
         track_t *t = &trk[k];
         int16_t keep[P_COUNT];
-        if (p->t[k].preset == PROJ_DEF_SOUND) {
+        if ((!FELUCCA_SAMPLER_ONLY || eng_ok(t->eng_req)) && p->t[k].preset == PROJ_DEF_SOUND) {
             apply_preset_to(t, TRK_DEF[k][1]);
             track_defaults_steps(t);
-        } else if (p->t[k].preset == PROJ_DEF_KEEP) {   /* the steps, LEVEL PAN MUTE, LEN DIV SWING GATE kept */
+        } else if ((!FELUCCA_SAMPLER_ONLY || eng_ok(t->eng_req)) && p->t[k].preset == PROJ_DEF_KEEP) {   /* the steps, LEVEL PAN MUTE, LEN DIV SWING GATE kept */
             memcpy(keep, t->p, sizeof keep);
             fm1_irq_off();                           /* publish the legacy sound as one bounded parameter batch */
             proj_legacy_drums(t);                     /* (keeps the SLICER: param_kept) */
@@ -1125,6 +1155,9 @@ static int project_restore_runtime(const project_t *input)
         }
         pat_sig[k] = ~steps_sig(t);                     /* a project's steps are the user's */
     }
+#if FELUCCA_SAMPLER_ONLY
+    if(pigeon_restore_tracks)pigeon_restore_tracks();
+#endif
     undo_depth--;
     sync_reload = 1;
     ui.force = 1;
@@ -1218,22 +1251,52 @@ static void persist_boot(void)                    /* before settings_init / pane
             if (!proj_import(&proj_scratch, &proj_slot[i], sizeof(project_store_t)))
                 proj_fetch(i);
     }
+#if !FELUCCA_SAMPLER_ONLY
     up_boot();                                     /* user presets */
+#endif
 #endif
 }
 
 static int project_used(uint32_t slot) { return proj_import(&proj_scratch, &proj_slot[slot & 3u], sizeof(project_store_t)); }
 
+static int chain_copy_source(uint32_t i)
+{
+    uint32_t k,j;project_t *p=&proj_scratch;
+    if(!proj_import(p,&proj_slot[i],sizeof(project_store_t))) return 0;
+    chain.source[i].motion = p->motion;
+    /* A song keeps its current instruments. Engine-specific motion from
+     * another instrument would change a kit/wave/algorithm unexpectedly. */
+    {
+        motion_store_t *m = &chain.source[i].motion; uint32_t n = 0;
+        for (uint32_t e = 0; e < m->count; e++) {
+            const motion_event_t *v = &m->event[e]; uint32_t owner = v->place >> 6;
+            if(owner>=CHAIN_PARTS)continue;
+            if (MOTION_ID(v) >= P_FM1_ATK && p->t[owner].engine != trk[owner].eng_req) continue;
+            m->event[n++] = *v;
+        }
+        m->count = (uint8_t)n;
+    }
+    for (k = 0; k < CHAIN_PARTS; k++) {
+        memcpy(chain.source[i].step[k], p->t[k].step, sizeof p->t[k].step);
+        proj_steps(chain.source[i].step[k]);
+        chain.source[i].qnt[k] = p->t[k].p[P_SQNT] != 0;
+        for (j = 0; j < 4u; j++)
+            chain.source[i].timing[k][j] = (int16_t)clamp(p->t[k].p[P_SLEN + j],
+                TP[P_SLEN + j].min, TP[P_SLEN + j].max);
+    }
+    return 1;
+}
+
 /* Main loop only: no flash access or copies when the ISR changes rows. */
 static uint32_t chain_prepare(void)
 {
-    uint32_t i, k, j, used = 0;
+    uint32_t i, k, used = 0;
     if (transport_busy())
         return 2;
     if (!chain_valid(&chain_config) || !chain_config.count)
         return 1;
-    for (i = 0; i < chain_config.count; i++)            /* the slots the lanes play (not the silent ones) */
-        for (k = 0; k < NTRK; k++) {
+    for (i = 0; i < chain_config.count; i++)            /* only playable lanes; sampler lane 4 stores scene mutes */
+        for (k = 0; k < (FELUCCA_SAMPLER_ONLY?SAMPLER_PARTS:NTRK); k++) {
             uint32_t s = chain_config.row[i].slot[k];
             if (s >= 4u || ((used >> s) & 1u))
                 continue;
@@ -1244,28 +1307,7 @@ static uint32_t chain_prepare(void)
     chain.config = chain_config;
     for (i = 0; i < 4u; i++)
         if ((used >> i) & 1u) {
-            project_t *p = &proj_scratch;
-            if (!proj_import(p, &proj_slot[i], sizeof(project_store_t))) return 3u + i;
-            chain.source[i].motion = p->motion;
-            /* A song keeps its current instruments. Engine-specific motion from
-             * another instrument would change a kit/wave/algorithm unexpectedly. */
-            {
-                motion_store_t *m = &chain.source[i].motion; uint32_t n = 0;
-                for (uint32_t e = 0; e < m->count; e++) {
-                    const motion_event_t *v = &m->event[e]; uint32_t owner = v->place >> 6;
-                    if (MOTION_ID(v) >= P_FM1_ATK && p->t[owner].engine != trk[owner].eng_req) continue;
-                    m->event[n++] = *v;
-                }
-                m->count = (uint8_t)n;
-            }
-            for (k = 0; k < NTRK; k++) {
-                memcpy(chain.source[i].step[k], p->t[k].step, sizeof p->t[k].step);
-                proj_steps(chain.source[i].step[k]);
-                chain.source[i].qnt[k] = p->t[k].p[P_SQNT] != 0;
-                for (j = 0; j < 4u; j++)
-                    chain.source[i].timing[k][j] = (int16_t)clamp(p->t[k].p[P_SLEN + j],
-                        TP[P_SLEN + j].min, TP[P_SLEN + j].max);
-            }
+            if(!chain_copy_source(i)) return 3u+i;
         }
     RING_PUBLISH();
     chain.armed = 1;
@@ -1273,12 +1315,19 @@ static uint32_t chain_prepare(void)
     return 0;
 }
 
+#if FELUCCA_KO
+#include "ko_arrange.c"
+#endif
+
 static void settings_poll(void)
 {
 #if FELUCCA_FLASH
     persist_t p;
 #if FELUCCA_SLICE
     slc_store_poll();                              /* SLICE's slices edited on the SLICES page */
+#if FELUCCA_KO
+    ko_store_poll();
+#endif
 #endif
     if (!persist_pending || !flash_ok || transport_busy() ||
         (persist_pending == 2u && (uint32_t)(fm1_ms - persist_retry_ms) < 1000u))

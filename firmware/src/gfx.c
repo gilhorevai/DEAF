@@ -24,7 +24,7 @@ typedef struct { const char *name; uint16_t c1, c2, c3, primary, secondary; } ui
 typedef struct { uint16_t off; uint8_t w; const char *label; } kc_t;
 #include "ui_fonts.h"                   /* AF_S 12 px / 400, AF_M 15 px / 500, AF_L 28 px / 600 */
 #include "ui_palettes.h"
-#include "ui_keycaps.h"                 /* KC_*: the keycaps / badges (tools/gen_aa_keycaps.py), KNOB_* arcs */
+#include "ui_keycaps.h"                 /* Control labels and legacy KNOB_* arcs; no keycap bitmap data. */
 #define ELLIPSIS '\x85'                 /* the ellipsis glyph of AF_S and AF_M */
 
 /* host tests hook in here (layout lint, draw cost); nothing in the firmware */
@@ -67,7 +67,9 @@ typedef struct { uint16_t off; uint8_t w; const char *label; } kc_t;
 #define AL_CELLS 32u                               /* the next cells (cv_rrect), not ink: a row of keys, a fill */
 #define AL_N(n) ((uint32_t)(n) << 8)
 
-#define CV_MAX (240u * 124u)      /* the graph strip is 240 x 124 */
+/* Product graphs need 122 rows; menus tile to the same capacity. */
+#define CV_ROWS (FELUCCA_SAMPLER_ONLY ? 122u : 124u)
+#define CV_MAX (240u * CV_ROWS)
 static uint16_t cv_px[CV_MAX] __attribute__((section(".pool")));
 static uint32_t cv_w, cv_h;
 static uint16_t cv_bg;           /* what cv_begin cleared the canvas to */
@@ -150,10 +152,20 @@ static void palette_custom_load(const uint8_t *b)
     ux_cust.secondary = (uint16_t)(b[8] | b[9] << 8);
 }
 
+#if defined(FELUCCA_KO) && FELUCCA_KO
+static uint8_t ko_palette_on;      /* (PIGEON) the sampler's green screen palette, over the chosen one */
+static const ui_pal_t ko_green = {"GREEN", 0x0020, 0x07E0, 0xBFF7, UI_REC_DARK, 0xAFE8};
+#endif
 static void palette_set(uint32_t i)
 {
     int cust = i == NPALETTES;
     const ui_pal_t *p = cust ? &ux_cust : &UI_PALETTES[i % NPALETTES];
+#if defined(FELUCCA_KO) && FELUCCA_KO
+    if (ko_palette_on) {               /* as the custom one: no GREY or MONO rules */
+        p = &ko_green;
+        cust = 1;
+    }
+#endif
     uint16_t surf;
     i %= NPALETTES;
     ux.mono = !cust && i == UI_GREY_INDEX;
@@ -194,10 +206,14 @@ static int palette_stored_ok(uint32_t v) { return v < 20u || (v >= UI_PAL_TAG &&
 static inline uint16_t swap16(uint32_t c) { return (uint16_t)(((c >> 8) & 0xFFu) | ((c & 0xFFu) << 8)); }
 
 /* ------------------------------------------------------------ canvas --- */
+#ifndef GFX_HOOK_CANVAS
+#define GFX_HOOK_CANVAS(w,h,max) ((void)0)
+#endif
 static void cv_begin(uint32_t w, uint32_t h, uint16_t bg)
 {
     uint32_t i, n;
     uint16_t s = swap16(bg);
+    GFX_HOOK_CANVAS(w,h,CV_MAX);
     if (w * h > CV_MAX)
         h = CV_MAX / w;
     lcd_sync();                     /* the last blit may still read cv_px */
@@ -547,6 +563,14 @@ static int32_t text_w(const aafont_t *f, const char *s)
 
 static int32_t text_run(int32_t x, int32_t y, const aafont_t *f, const char *s, const uint16_t *rv, int32_t *bb)
 {
+#ifndef PIGEON_TEXT_NO_AA
+#define PIGEON_TEXT_NO_AA 0
+#endif
+#if PIGEON_TEXT_NO_AA
+    /* Preview-only: binary text coverage; art and icon ramps remain unchanged. */
+    uint16_t solid[16];
+    if (rv) {for (uint32_t i=0;i<16;i++)solid[i]=rv[i<4?0:15];rv=solid;}
+#endif
     int32_t pen = 0, err = 0, x0 = 0x7FFF, y0 = 0x7FFF, x1 = -0x7FFF, y1 = -0x7FFF;
     const int32_t step = 16 >> f->psh;
     uint32_t prev = 0;
@@ -557,7 +581,7 @@ static int32_t text_run(int32_t x, int32_t y, const aafont_t *f, const char *s, 
         if (prev)
             pen += kern(f, prev, c);
         g = &f->g[glyph(f, c)];
-        if (f->psh && g[1].off != g->off) {
+        if (!PIGEON_TEXT_NO_AA && f->psh && g[1].off != g->off) {
             pos = pen - (pen & (step - 1));          /* the phase position at or left of the pen */
             d0 = pos - pen - err;                    /* .. and the one right of it: which keeps the gap truer */
             d1 = d0 + step;
@@ -698,56 +722,19 @@ static int32_t cv_free_text(int32_t x, int32_t y, const aafont_t *f, const char 
 }
 
 /* ---------------------------------------------------------- keycaps --- */
-/* a pre-rendered pill (tools/gen_aa_keycaps.py): nibble 0 outside, 1..4 the edge over `under`, 5 the fill,
- * 6..15 the label over the fill; the 16 colours per (under, fill, ink) are cached like the text ramps */
-#define NKRAMP 4u
-static struct {
-    uint16_t key[NKRAMP][3], v[NKRAMP][16];
-    uint32_t gen;
-    uint8_t next, n;
-} kr __attribute__((section(".pool")));      /* (zero-initialised; outside .bss) */
-static const uint16_t *kc_ramp(uint16_t under, uint16_t fill, uint16_t ink)
+/* Control hints share the regular font; all boxes are drawn geometry. */
+static int32_t kc_w(uint32_t id) { return id<KC_COUNT ? text_w(&AF_S,KC[id].label)+8 : 0; }
+static int32_t cv_keycap(int32_t x,int32_t y,uint32_t id,uint16_t fill,uint16_t ink,uint16_t under)
 {
-    uint32_t i, a;
-    uint16_t *v;
-    if (ink == fill)                             /* (as ramp) */
-        ink = ux.bg;
-    GFX_HOOK_INK(ink, fill);
-    if (kr.gen != ux.gen) {
-        kr.gen = ux.gen;
-        kr.n = kr.next = 0;
-    }
-    for (i = 0; i < kr.n; i++)
-        if (kr.key[i][0] == under && kr.key[i][1] == fill && kr.key[i][2] == ink)
-            return kr.v[i];
-    i = kr.next;
-    kr.next = (uint8_t)((i + 1u) % NKRAMP);
-    if (kr.n < NKRAMP)
-        kr.n++;
-    kr.key[i][0] = under;
-    kr.key[i][1] = fill;
-    kr.key[i][2] = ink;
-    v = kr.v[i];
-    v[0] = swap16(under);
-    for (a = 1; a < 16u; a++) {
-        int32_t p = a < 5u ? (int32_t)a * 20 : (int32_t)(a - 5u) * 10;
-        v[a] = swap16(a < 5u ? ux_mix(under, fill, p) : ux_mix(fill, ink, p));
-    }
-    return v;
-}
-static int32_t kc_w(uint32_t id) { return id < KC_COUNT ? KC[id].w : 0; }
-/* keycap / badge `id` with its top-left at (x, y), KC_H tall: fill and label tinted with tokens, `under` what lies
- * behind its corners; returns its right edge */
-static int32_t cv_keycap(int32_t x, int32_t y, uint32_t id, uint16_t fill, uint16_t ink, uint16_t under)
-{
-    const kc_t *k = &KC[id < KC_COUNT ? id : 0u];
-    const uint16_t *rv = kc_ramp(under, fill, ink);
-    cv_alpha(x, y, k->w, KC_H, KC_DATA + k->off, rv);
-    if (x < 0 || x + k->w > (int32_t)cv_w || y + cv_oy < 0 || y + KC_H + cv_oy > (int32_t)cv_h)
-        GFX_HOOK_TEXT(x, y + cv_oy, x + k->w, y + KC_H + cv_oy, k->label, 6u);      /* cut by the canvas */
-    else
-        GFX_HOOK_TEXT(x, y + cv_oy, x + k->w, y + KC_H + cv_oy, k->label, 4u);
-    return x + k->w;
+    if(id>=KC_COUNT)return x;
+    const char *label=KC[id].label;int32_t w=kc_w(id);
+    (void)under;
+    if(ink==fill)ink=ux.bg;
+    cv_rect(x,y,w,KC_H,fill);
+    cv_rect(x,y,w,1,ink);cv_rect(x,y+KC_H-1,w,1,ink);
+    cv_rect(x,y,1,KC_H,ink);cv_rect(x+w-1,y,1,KC_H,ink);
+    cv_text_on(x+4,y+HALF_UP(KC_H-AF_S_CAP_H)-AF_S_CAP_Y,&AF_S,label,ink,fill);
+    return x+w;
 }
 
 /* a key hint: the keycap, then what it does (S, TEXT); unavailable: a DIM keycap and a DIM word. The word sits on
@@ -832,18 +819,18 @@ static int32_t cv_free_hint(int32_t x, int32_t y, const char *s, uint16_t fg, ui
         uint32_t j;
         for (j = 0; j < i; j++)
             w[j] = s[j];
-        GFX_HOOK_ALIGN(0, y + 1, 0, y + 1 + KC_H, AL_V | AL_PASS, "free hint words on the keycap's line");
+        GFX_HOOK_ALIGN(0, y + AF_S_CAP_Y + HALF_UP(AF_S_CAP_H - KC_H), 0, y + AF_S_CAP_Y + HALF_UP(AF_S_CAP_H - KC_H) + KC_H, AL_V | AL_PASS, "free hint words on the keycap's line");
         x = cv_text_on(x, y, &AF_S, w, fg, bg) + KH_GAP;
         s += i + 1u;
     }
     if (id >= 0 && kc_w((uint32_t)id) + KH_GAP < maxw - (x - x0)) {
-        x = cv_keycap(x, y + 1, (uint32_t)id, T_KEY, T_INK, bg) + KH_GAP;
+        x = cv_keycap(x, y + AF_S_CAP_Y + HALF_UP(AF_S_CAP_H - KC_H), (uint32_t)id, T_KEY, T_INK, bg) + KH_GAP;
         s += n;
         while (*s == ' ')
             s++;
         if (!*s)
             return x - KH_GAP;
-        GFX_HOOK_ALIGN(0, y + 1, 0, y + 1 + KC_H, AL_V | AL_PASS, "free hint words on the keycap's line");
+        GFX_HOOK_ALIGN(0, y + AF_S_CAP_Y + HALF_UP(AF_S_CAP_H - KC_H), 0, y + AF_S_CAP_Y + HALF_UP(AF_S_CAP_H - KC_H) + KC_H, AL_V | AL_PASS, "free hint words on the keycap's line");
     }
     return cv_free_text(x, y, &AF_S, s, fg, bg, maxw - (x - x0));
 }

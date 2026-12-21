@@ -106,6 +106,9 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 #include "audio.c"
 
 /* -------------------------------------------------------------- UI --- */
+#ifndef PIGEON_READER
+#define PIGEON_READER FELUCCA_SAMPLER_ONLY
+#endif
 #include "panel.c"
 #include "ui.c"
 #include "menu_items.c"          /* MENU's rows and settings (ui_menu.c, editor_menu.c) */
@@ -118,6 +121,10 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 
 /* --------------------------------------------- storage, update, editor --- */
 #if FELUCCA_FLASH
+#if FELUCCA_USB_SAMPLE
+#include "usb_sample_flash.h"
+#define FL_PROGRAM_POLL() usb_sample_flash_poll()
+#endif
 #include "fm1_flash.h"
 #include "storage_hw.c"
 #include "storage.c"
@@ -133,5 +140,22 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 #include "console.c"
 #endif
 #include "keytouch.c"           /* 1.8 AFTERTOUCH: the keys' pressure (MPL-2.0, from fm1-base) */
+#if PIGEON_READER
+static int ann_wire_send(const uint8_t *p,uint32_t n)
+{
+    if(!usb.config || usb.suspended || SXQ-(so_w-so_r)<(n+2u)/3u)return -1;
+    int rc=ota_wire_send(p,n);if(!rc)pr_wire_sent++;return rc;
+}
+#include "pigeon_reader.c"
+#endif
 #include "master.c"              /* the MASTER pot (#137: read before the audio starts) */
+#if FELUCCA_USB_SAMPLE
+#if FELUCCA_KO_MAINT
+#include "ko_reclaim.c"
+#endif
+#include "ko_usb_sample.c"
+#if FELUCCA_KO_MAINT
+#include "ko_collect.c"
+#endif
+#endif
 #include "main.c"

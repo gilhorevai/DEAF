@@ -71,10 +71,10 @@ static const menu_credit_t MENU_CREDITS[] = {
     {"Emilie Gillet / MIT", MC_TEXT},
     {"https://github.com/pichenettes/eurorack", MC_URL},
     {"", MC_TEXT},
-    {"INTER TIGHT", MC_TITLE},
-    {"The Inter Project Authors", MC_TEXT},
+    {"LITTLE CHARACTER", MC_TITLE},
+    {"S M Astrid Bin", MC_TEXT},
     {"SIL Open Font License 1.1", MC_TEXT},
-    {"https://github.com/rsms/inter-tight", MC_URL},
+    {"https://github.com/disastrid/LittleCharacter", MC_URL},
     {"", MC_TEXT},
     {"VSCO-2 CE + VCSL", MC_TITLE},
     {"Versilian Studios / CC0 1.0", MC_TEXT},
@@ -122,17 +122,23 @@ static int32_t menu_document(int32_t y, int draw)
 {
     uint32_t i;
     if (draw) {
-        cv_text(6, y + 2, &AF_L, "FELUCCA", T_THEME);
-        cv_text(6, y + 38, &AF_S, "Multi-engine synthesizer", T_TEXT);
-        cv_text(6, y + 58, &AF_M, FELUCCA_VERSION, T_THEME);
+        cv_text(6, y + 2, &AF_L, FW_DISPLAY_TITLE, T_THEME);
+        cv_text(6, y + 38, &AF_S, FW_DISPLAY_DESCRIPTION, T_TEXT);
+        cv_text(6, y + 58, &AF_M, FW_DISPLAY_VERSION, T_THEME);
         cv_text_r(232, y + 61, &AF_S, __DATE__, T_MID, T_BG);
         cv_text(6, y + 82, &AF_S, "(C) 2026 Leo Kuroshita", T_TEXT);
         cv_text(6, y + 100, &AF_S, "H\xFCgelton Instruments", T_TEXT);
         cv_text(6, y + 118, &AF_S, "GPL-3.0-only", T_TEXT);
+#if FELUCCA_KO
+        cv_text(6, y + 138, &AF_S, "Based on Felucca 1.5.1", T_MID);
+        cv_text(6, y + 156, &AF_S, "TheShrimpBlimp", T_MID);
+        cv_text(6, y + 180, &AF_S, "fm1-ko-sampler", T_MID);
+#else
         cv_text(6, y + 138, &AF_S, "hugelton.github.io", T_MID);
         cv_text(6, y + 156, &AF_S, "/Felucca", T_MID);
         cv_text(6, y + 180, &AF_S, "hugelton.com", T_MID);
         draw_about_qr(158, y + 122);
+#endif
     }
     y = menu_text("CREDITS", y + 216, T_THEME, draw) + 8;
     for (i = 0; i < NELEM(MENU_CREDITS); i++) {
@@ -164,6 +170,13 @@ static void menu_dots(void);
 /* the menu's header (0..24): its icon and title, the REC mark, the way back (the tabs: HOME CLOSE before the dots) */
 static void menu_head(void)
 {
+#if FELUCCA_SAMPLER_ONLY
+    cv_begin(240,H_HEAD,T_BG);
+    cv_text(8,5,&AF_S,ui.menu==3?"PIGEON / INFO":ui.menu==2?"PIGEON / CREDITS":"PIGEON / SETTINGS",T_THEME);
+    cv_text(172,5,&AF_S,ui.menu>=2?"OCT- BACK":"HOME EXIT",T_MID);
+    cv_rect(8,H_HEAD-1,224,1,T_MID);cv_blit(0,Y_HEAD);return;
+#endif
+
     cv_begin(240, H_HEAD, T_BG);
     GFX_HOOK_ALIGN(0, HEAD_MY + AF_M_CAP_Y, 0, HEAD_MY + AF_M_CAP_Y + AF_M_CAP_H, AL_V, "header icon on its title's line");
     cv_icon_mid(8, H_HEAD / 2, 16, ui.menu >= 2 ? ICON_X_INFO : ICON_X_COG, T_THEME, T_BG);   /* (as draw_head's) */
@@ -217,8 +230,11 @@ static const uint16_t MTAB_ICON[MTAB_COUNT] = {ICON_X_EYE, ICON_X_KNOB, ICON_X_S
 #define MR_LX 16                                       /* its label */
 #define MR_VR 224                                      /* its value's right edge */
 #define MK_Y 224                                       /* the key hints */
-static int menu_large(void) { return (ui_prefs & PREF_LARGE) != 0u; }
-static uint32_t menu_tab(void) { return MI_TAB[ui.menu_sel % MI_COUNT]; }
+static int menu_large(void) { return !FELUCCA_SAMPLER_ONLY && (ui_prefs & PREF_LARGE) != 0u; }
+static uint32_t menu_tab(void) {
+    if(!menu_visible(ui.menu_sel)) {ui.menu_sel=(uint8_t)mtab_first(MTAB_DISPLAY);ui.force=1;}
+    return MI_TAB[ui.menu_sel];
+}
 /* the shown tab's rows: 24 px (LARGE 28, a tab of up to 5 rows), 2 px apart (a tab of 6: 1 px, its panel then ends
  * 6 px above the key hints as the others do; the rule between two rows is that gap row; 1.2, a tab of 7: 21 px rows
  * 1 px apart, its panel then ends 4 px lower, LARGE too; 1.3, a tab of 8: 18 px rows 1 px apart, the same end) */
@@ -236,7 +252,7 @@ static struct { int16_t pos; uint32_t frame; } mt;
 static void mt_follow(void)
 {
     int32_t want = (int32_t)menu_tab() * MT_ONE, d = want - mt.pos;
-    if (ui.frame != mt.frame + 1u || (ui_prefs & PREF_ANIM_OFF) || (d < 3 && d > -3))
+    if (FELUCCA_SAMPLER_ONLY || ui.frame != mt.frame + 1u || (ui_prefs & PREF_ANIM_OFF) || (d < 3 && d > -3))
         mt.pos = (int16_t)want;
     else
         mt.pos = (int16_t)(mt.pos + d / 2);
@@ -271,7 +287,7 @@ static void menu_tabs(void)                            /* (in screen rows: cv_oy
     for (k = 0; k < MTAB_COUNT; k++) {
         int on = k == (uint32_t)((mt.pos + MT_ONE / 2) / MT_ONE);   /* (half way, the shown look moves over) */
         uint16_t bg = on ? T_ACCENT : T_SURF;
-        cv_rrect(x[k], MT_Y, w[k], MT_H, -8, bg, T_BG);
+        cv_rrect(x[k], MT_Y, w[k], MT_H, FELUCCA_SAMPLER_ONLY?0:-8, bg, T_BG);
         GFX_HOOK_ALIGN(x[k], MT_Y, x[k] + MT_IW, MT_Y + MT_H, AL_HV, "menu tab icon centred in its cushion");
         cv_icon_in(x[k], MT_Y, MT_IW, MT_H, 16, MTAB_ICON[k], on ? T_INK : T_MID, bg);
         if (a[k] == MT_ONE) {                          /* (settled: its name) */
@@ -295,6 +311,11 @@ static void menu_dots(void)
 /* a two-valued row whose values are ON and OFF: a switch (a 26 x 14 cushion, its knob at the right when ON) */
 static void menu_switch(int32_t xr, int32_t y, int32_t h, int on, int sel)
 {
+#if FELUCCA_SAMPLER_ONLY
+    cv_text_r(xr,y+CAP_IN(M,h),&AF_M,on?"ON":"OFF",sel?T_INK:T_THEME,sel?T_THEME:T_SURF);
+    return;
+#endif
+
     int32_t x = xr - 26, ty = y + HALF_UP(h - 14);
     uint16_t under = sel ? T_THEME : T_SURF;
     uint16_t track = sel ? (on ? T_INK : ux_mix(T_THEME, T_INK, 35)) : on ? T_THEME : T_DIM;
@@ -313,8 +334,8 @@ static void menu_row(uint32_t k, uint32_t row)
         val = T_MID;                                   /* (1.5.5: T1..T4 CHANNEL, unused but with MIDI IN TRACK) */
     v = menu_valued(row) ? menu_vname(row, menu_get(row)) : "";
     if (sel)
-        cv_rrect(MR_X, y, MR_W, h, 6, T_THEME, T_SURF);
-    else if (k && row - 1u != ui.menu_sel)             /* a rule from the row above (none beside the selected one) */
+        cv_rrect(MR_X, y, MR_W, h, FELUCCA_SAMPLER_ONLY?0:6, T_THEME, T_SURF);
+    else if (k && mtab_at(menu_tab(),k-1u) != ui.menu_sel)             /* a rule from the row above (none beside the selected one) */
         cv_rect(MR_X + 6, y - 1, MR_W - 12, 1, ux.style ? T_RULE : T_LINE);
     GFX_HOOK_ALIGN(0, y, 0, y + h, AL_V, "menu row name centred up/down");
     cv_text_on(MR_LX, vy, &AF_M, MI_NAME[row], fg, bg);
@@ -391,7 +412,7 @@ static void info_rows(void)                            /* (in screen rows: cv_oy
     char cpu[8];
     fmt_int(cpu, info.cpu);
     if (!ux.style)                                     /* FLAT: the rows' panel */
-        cv_rrect(4, INFO_Y, 232, (int32_t)INFO_N * (h + 2) - 2 + 2 * MP_PAD, 8, T_SURF, T_BG);
+        cv_rrect(4, INFO_Y, 232, (int32_t)INFO_N * (h + 2) - 2 + 2 * MP_PAD, FELUCCA_SAMPLER_ONLY?0:8, T_SURF, T_BG);
     for (k = 0; k < INFO_N; k++) {
         int32_t y = INFO_Y + MP_PAD + (int32_t)k * (h + 2), vy = y + CAP_IN(M, h);
         if (k)
@@ -403,26 +424,50 @@ static void info_rows(void)                            /* (in screen rows: cv_oy
             GFX_HOOK_ALIGN(0, 0, 0, vy + AF_M.asc, AL_B, "info row unit on its value's baseline");
             cv_text_r(cv_text_r(MR_VR, vy + AF_M.asc - AF_S.asc, &AF_S, "%", T_MID, T_SURF) - 3, vy, &AF_M, cpu, T_THEME, T_SURF);
         } else {
-            cv_text_r(MR_VR, vy, &AF_M, k ? USB_N[info_usb()] : FELUCCA_VERSION, T_THEME, T_SURF);
+            cv_text_r(MR_VR, vy, &AF_M, k ? USB_N[info_usb()] : FW_DISPLAY_VERSION, T_THEME, T_SURF);
         }
     }
 }
 
-/* the rows' two bands meet at `split`: in the gap above a row (or below the last), each band at most 124 rows */
+/* the rows' two bands meet at `split`: in the gap above a row (or below the last), each band at most CV_ROWS rows */
 static uint32_t menu_split(uint32_t n)
 {
     int32_t s = mr_y(n) - 1;
     uint32_t k = n;
-    while (s > H_HEAD + 124 && k > 1u)
+    while (s > H_HEAD + CV_ROWS && k > 1u)
         s = mr_y(--k) - 1;
-    return (uint32_t)(s < 240 - 124 ? 240 - 124 : s);
+    return (uint32_t)(s < 240 - CV_ROWS ? 240 - CV_ROWS : s);
 }
+#if FELUCCA_SAMPLER_ONLY
+/* Cache rendered rows, including MIDI values absent from the inherited page
+ * signature. Only changed strips go to the LCD; the canvas stays buffered. */
+static struct { uint32_t skin, row[8]; uint8_t tab, role, valid; }
+    menu_cache __attribute__((section(".pool")));
+static uint32_t menu_dirty_rows(uint32_t *full)
+{
+    uint32_t tab=menu_tab(),n=mtab_rows(tab),dirty=0;
+    uint32_t skin=(uint32_t)T_BG+((uint32_t)T_THEME<<16)+(uint32_t)T_SURF*131u+ui_style;
+    uint32_t role=ui.menu_sel==MI_LCLEAR?2u:!menu_valued(ui.menu_sel);
+    *full=ui.force || !menu_cache.valid || menu_cache.tab!=tab || menu_cache.skin!=skin || n>8u;
+    for(uint32_t k=0;k<n && k<8u;k++) {
+        uint32_t row=mtab_at(tab,k);
+        uint32_t value=(row==MI_LCLEAR?ml_count():menu_get(row))*4u+
+            (row==ui.menu_sel)+2u*(k && mtab_at(tab,k-1u)==ui.menu_sel);
+        if(*full || menu_cache.row[k]!=value)dirty|=1u<<k;
+        menu_cache.row[k]=value;
+    }
+    if(*full || menu_cache.role!=role)dirty|=1u<<8;
+    menu_cache.skin=skin;menu_cache.tab=(uint8_t)tab;menu_cache.role=(uint8_t)role;menu_cache.valid=1;
+    return dirty;
+}
+#endif
 static void draw_menu(void)
 {
     static const khint_t KEYS[3][3] = {{{KC_ALGO, "TAB"}, {KC_PRESETS, "ROW"}, {KC_OCTPM, "VALUE"}},
                                        {{KC_ALGO, "TAB"}, {KC_PRESETS, "ROW"}, {KC_OCTUP, "OPEN"}},
                                        {{KC_ALGO, "TAB"}, {KC_PRESETS, "ROW"}, {KC_OCTUP, "CLEAR"}}};
     uint32_t pass, k, first, n, split, sig;
+    uint32_t menu_full=0,menu_dirty=0;
     int32_t pos0 = mt.pos;
     if (ui.menu == 1)
         mt_follow();
@@ -435,7 +480,13 @@ static void draw_menu(void)
           (song.mch[0] | (uint32_t)song.mch[1] << 8 | (uint32_t)song.mch[2] << 16 | (uint32_t)song.mch[3] << 24) *
           2246822519u +                                   /* (1.5.5: T1..T4 CHANNEL) */
           (ui.menu == 2 ? ui.menu_scroll * 48611u : 0u) + (ui.menu == 3 ? info_sig() * 2654435761u : 0u);
-    if (!ui.force && sig == ui.menu_sig) {
+#if FELUCCA_SAMPLER_ONLY
+    if(ui.menu==1) {
+        menu_dirty=menu_dirty_rows(&menu_full);
+        if(!menu_full && !menu_dirty){ui.menu_sig=sig;return;}
+    } else menu_cache.valid=0;
+#endif
+    if (!ui.force && sig == ui.menu_sig && !menu_full && !menu_dirty) {
         if (ui.menu == 1 && mt.pos != pos0) {          /* only the tabs slid: their strip */
             cv_begin(240, MP_Y - H_HEAD, T_BG);
             cv_oy = -H_HEAD;
@@ -446,7 +497,7 @@ static void draw_menu(void)
         return;
     }
     ui.menu_sig = sig;
-    menu_head();
+    if(!FELUCCA_SAMPLER_ONLY || ui.menu!=1 || menu_full)menu_head();
     if (ui.menu == 3) {                                /* INFO: its rows in the first band, the second clear */
         for (pass = 0; pass < 2u; pass++) {
             uint32_t top_y = pass ? 132u : (uint32_t)H_HEAD;
@@ -464,15 +515,15 @@ static void draw_menu(void)
         int32_t thumb = MENU_DOC_H * MENU_DOC_H / (max + MENU_DOC_H);
         if (thumb < 12) thumb = 12;
         for (pass = 0; pass < 2u; pass++) {
-            cv_begin(240, pass ? MENU_DOC_H - 124u : 124u, T_BG);
-            cv_oy = pass ? -124 : 0;
+            cv_begin(240, pass ? MENU_DOC_H - CV_ROWS : CV_ROWS, T_BG);
+            cv_oy = pass ? -(int32_t)CV_ROWS : 0;
             cv_scroll = 1;
             menu_document(-scroll, 1);
             cv_scroll = 0;
             cv_rrect(235, 2, 3, MENU_DOC_H - 4, 1, T_LINE, T_BG);           /* the scroll bar */
             cv_rrect(235, 2 + (max ? scroll * (MENU_DOC_H - 4 - thumb) / max : 0), 3, thumb, 1, T_MID, T_LINE);
             cv_oy = 0;
-            cv_blit(0, H_HEAD + pass * 124u);
+            cv_blit(0, H_HEAD + pass * CV_ROWS);
         }
         cv_begin(240, 240 - (H_HEAD + MENU_DOC_H), T_BG);
         cv_key_hint(8, 4, KC_PRESETS, "SCROLL", 1, T_BG);
@@ -489,13 +540,26 @@ static void draw_menu(void)
         if (!pass)
             menu_tabs();
         if (!ux.style)                                /* FLAT: the rows' panel */
-            cv_rrect(4, MP_Y, 232, mr_y(n) - mr_gap() + MP_PAD - MP_Y, 8, T_SURF, T_BG);
+            cv_rrect(4, MP_Y, 232, mr_y(n) - mr_gap() + MP_PAD - MP_Y, FELUCCA_SAMPLER_ONLY?0:8, T_SURF, T_BG);
         for (k = 0; k < n; k++)
             if (mr_y(k) + mr_h() > top_y && mr_y(k) - 1 < top_y + (int32_t)cv_h)
-                menu_row(k, first + k);
+                menu_row(k, mtab_at(menu_tab(), k));
         if (pass)
             cv_key_row(8, 232, MK_Y, KEYS[ui.menu_sel == MI_LCLEAR ? 2 : !menu_valued(ui.menu_sel)], 3, 7u, T_BG);
         cv_oy = 0;
+#if FELUCCA_SAMPLER_ONLY
+        if(!menu_full) {
+            int32_t lo=top_y+(int32_t)cv_h,hi=top_y;
+            for(k=0;k<n;k++)if(menu_dirty&(1u<<k)){
+                int32_t a=mr_y(k)-1,b=mr_y(k)+mr_h();
+                if(a<top_y)a=top_y;
+                if(b>top_y+(int32_t)cv_h)b=top_y+(int32_t)cv_h;
+                if(a<b){if(a<lo)lo=a;if(b>hi)hi=b;}
+            }
+            if(pass && (menu_dirty&(1u<<8))){if(MK_Y<lo)lo=MK_Y;hi=240;}
+            if(lo<hi){cv_h=(uint32_t)(hi-top_y);cv_blit_from(0,(uint32_t)top_y,(uint32_t)(lo-top_y));}
+        } else
+#endif
         cv_blit(0, (uint32_t)top_y);
     }
 }
@@ -520,20 +584,21 @@ static void menu_close(void)
  * (ui_input.c) */
 static void menu_move(int32_t s)                       /* PRESETS: the next / previous row of the tab */
 {
-    uint32_t t = menu_tab(), f = mtab_first(t), n = mtab_rows(t), k = (ui.menu_sel - f + (s > 0 ? 1u : n - 1u)) % n;
-    ui.menu_sel = (uint8_t)(f + k);
+    uint32_t t = menu_tab(), n = mtab_rows(t), k = (mtab_pos(t,ui.menu_sel) + (s > 0 ? 1u : n - 1u)) % n;
+    ui.menu_sel = (uint8_t)mtab_at(t,k);
     ui.menu_row[t] = (uint8_t)k;
 }
 static void menu_tab_go(int32_t s)                     /* ALGORITHM: the next / previous tab, at its last row */
 {
     uint32_t t = menu_tab(), k;
-    ui.menu_row[t] = (uint8_t)(ui.menu_sel - mtab_first(t));
+    ui.menu_row[t] = (uint8_t)mtab_pos(t,ui.menu_sel);
     t = (t + (s > 0 ? 1u : MTAB_COUNT - 1u)) % MTAB_COUNT;
     k = ui.menu_row[t] < mtab_rows(t) ? ui.menu_row[t] : 0u;
-    ui.menu_sel = (uint8_t)(mtab_first(t) + k);
+    ui.menu_sel = (uint8_t)mtab_at(t,k);
 }
 static void menu_input(uint32_t oct)                  /* oct: ui_input.c oct_taps */
 {
+    (void)menu_tab();
     int32_t s;
     uint32_t k, up = (oct >> 1) & 1u, dn = oct & 1u;
     if (ui.menu >= 2) {                                /* ABOUT: PRESETS scrolls (bounded); INFO, ABOUT: OCT- back to

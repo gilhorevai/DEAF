@@ -8,7 +8,7 @@
 // The flash the page keeps: storage.c's areas (projects, user presets and their FM6 patches, the user sample
 // slots 0x97000..0xDFFFF; the autosave 0xE5000..0xE6FFF (1.2) and FM6's voice bank 0xE7000 (1.4.1); the settings and
 // the second FM6 copy 0xFC000..0xFFFFF), only the sectors that hold something (an erased sector is all 0xFF). {offset: bytes}
-export const STORE_AREAS = [[0x97000, 0xE0000], [0xE5000, 0xE8000], [0xFC000, 0x100000]];
+export const STORE_AREAS = [[0x5F000, 0x76000], [0x78000, 0x92000], [0x97000, 0xE0000], [0xE5000, 0xE8000], [0xEA000, 0x100000]];
 export function storeSectors(nor) {
   const out = {};
   for (const [a, b] of STORE_AREAS)
@@ -68,9 +68,19 @@ if (typeof registerProcessor === "function") {
       this.port.onmessage = (e) => this.onMessage(e.data);
     }
 
+    loadBank(image,unlimited,restore=false,ex=this.ex) {
+      const bytes=new Uint8Array(image),ptr=ex.web_upload_buffer(bytes.length);
+      if(!ptr)throw Error('The browser has no more sample memory available.');
+      new Uint8Array(ex.memory.buffer,ptr,bytes.length).set(bytes);
+      const used=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength).getUint32(8,true);
+      if(!unlimited && used>0x7E000)throw Error('This bank exceeds the 500 KiB sample limit.');
+      if(ex.web_load_bank(bytes.length,unlimited?1:0,restore?1:0))throw Error('The sample bank could not be loaded.');
+      this.sentDraws=-1;
+    }
     async onMessage(m) {
       if (m.type === "load") {
         try {
+          this.wasm=m.wasm;
           const { instance } = await WebAssembly.instantiate(m.wasm, {});
           const ex = instance.exports;
           ex._initialize();
@@ -79,6 +89,7 @@ if (typeof registerProcessor === "function") {
           ex.web_master(m.master ?? 700);
           ex.web_boot();
           this.ex = ex;
+          if(m.bank){this.loadBank(m.bank,m.unlimited,true);}
           this.sentWrites = ex.web_flash_writes_count();
           this.port.postMessage({ type: "ready", rate: ex.web_sample_rate() });
         } catch (err) {
@@ -88,7 +99,38 @@ if (typeof registerProcessor === "function") {
       }
       const ex = this.ex;
       if (!ex) return;
-      if (m.type === "buttons" || m.type === "keys") this.queue.push(m);
+      if(m.type==='clear-bank'){ex.web_clear_bank();this.port.postMessage({type:'bank-loaded',id:m.id});}
+      else if(m.type==='bank') {
+        try{this.loadBank(m.image,m.unlimited);this.port.postMessage({type:'bank-loaded',id:m.id});}
+        catch(e){this.port.postMessage({type:'bank-error',id:m.id,message:e.message});}
+      }
+      else if(m.type==='import-session') {
+        try{
+          let objects=m.objects;
+          if(!objects){objects=[];for(let id=0;id<10;id++){const p=ex.web_session_object(id),size=ex.web_session_size();objects.push({id,bytes:new Uint8Array(ex.memory.buffer,p,size).slice()});}}
+          const {instance}=await WebAssembly.instantiate(this.wasm,{}),next=instance.exports;
+          next._initialize();next.web_nor_erase();
+          if(objects)for(const o of [...objects.slice(2),objects[1],objects[0]]){
+            const p=next.web_upload_buffer(Math.max(4096,o.bytes.length));if(!p)throw Error('Not enough memory to import session.');
+            new Uint8Array(next.memory.buffer,p,o.bytes.length).set(o.bytes);
+            if(next.web_restore_object(o.id,o.bytes.length))throw Error('Invalid session object '+o.id+'.');
+          }
+          next.web_master(m.master??700);next.web_boot();this.loadBank(m.image,false,true,next);
+          if(objects && next.web_apply_session())throw Error('Session patterns could not be restored.');
+          this.ex=next;this.queue=[];this.nextOk=0;this.sentDraws=-1;this.sentWrites=-1;
+          const sectors=storeSectors(new Uint8Array(next.memory.buffer,next.web_nor(),next.web_nor_size()));
+          this.port.postMessage({type:'bank-loaded',id:m.id,sectors});
+        }catch(e){this.port.postMessage({type:'bank-error',id:m.id,message:e.message});}
+      }
+      else if(m.type==='bank-metadata') {
+        try{const ptr=ex.web_bank_metadata();if(!ptr)throw Error('No sample bank is loaded.');const metadata=new Uint8Array(ex.memory.buffer,ptr,4096).slice();const objects=[];if(m.session)for(let id=0;id<10;id++){const p=ex.web_session_object(id),size=ex.web_session_size();if((id<2&&!p)||size>3840)throw Error('Session capture failed.');objects.push({id,bytes:new Uint8Array(ex.memory.buffer,p,size).slice()});}this.port.postMessage({type:'bank-metadata',id:m.id,metadata,objects},[metadata.buffer,...objects.map(o=>o.bytes.buffer)]);}
+        catch(e){this.port.postMessage({type:'bank-error',id:m.id,message:e.message});}
+      }
+      else if(m.type==='reader-sysex'){
+        const data=new Uint8Array(m.data);if(data.length>248)return;
+        new Uint8Array(ex.memory.buffer,ex.web_sysex_buffer(),data.length).set(data);ex.web_sysex(data.length);
+      }
+      else if (m.type === "buttons" || m.type === "keys") this.queue.push(m);
       else if (m.type === "enc") ex.web_enc(m.role, m.n | 0);
       else if (m.type === "master") ex.web_master(m.value | 0);
       else if (m.type === "midi") ex.web_midi(m.data[0] | 0, m.data[1] | 0, m.data[2] | 0);
@@ -97,7 +139,11 @@ if (typeof registerProcessor === "function") {
 
     publish() {
       const ex = this.ex, mem = ex.memory.buffer;
-      const msg = { type: "frame" };
+      const msg = { type: "frame", now: ex.web_now_ms() };
+      for(let n=ex.web_said_size();n;n=ex.web_said_size()){
+        const data=new Uint8Array(ex.memory.buffer,ex.web_said_buf(),n).slice();
+        this.port.postMessage({type:'reader-sysex',data},[data.buffer]);ex.web_said_done();
+      }
       const leds = [ex.web_lit_buttons(), ex.web_lit_keys(), ex.web_dim_buttons(), ex.web_dim_keys(), ex.web_dim_level(),
                     ex.web_breath_buttons(), ex.web_breath_keys(), ex.web_mid_keys ? ex.web_mid_keys() : 0];
       const an = ex.web_anim_levels ? ex.web_anim_levels() : 0;   // the power-on sweep: each LED's level

@@ -111,6 +111,9 @@ static void track_lfo_tick(track_t *t)                  /* (one core: the whole 
 /* voices the engine may use (POLY and UNISON): its cap, else all of them */
 static uint32_t trk_nvoice(const track_t *t)
 {
+#if FELUCCA_KO
+    if(ko_kit(t)) return 4u; /* dedicated drum budget, without larger voice arrays */
+#endif
     uint32_t c = ENGINES[t->engine]->poly;
     return c && c < NVOICE ? c : NVOICE;
 }
@@ -118,6 +121,9 @@ static uint32_t trk_nvoice(const track_t *t)
 /* the part's voice mode: P_VOICE, POLY for an engine of hits (engine_t.oneshot: DRUM) */
 static uint32_t trk_vmode(const track_t *t)
 {
+#if FELUCCA_KO
+    if (ko_song(t)) return V_POLY;                   /* independent held/latching chops */
+#endif
     return ENGINES[t->engine]->oneshot ? V_POLY : (uint32_t)t->p[P_VOICE];
 }
 
@@ -128,6 +134,25 @@ static uint32_t voices_busy(void)                       /* sounding voices of al
     for (p = 0; p < NPART; p++)
         for (i = 0; i < NVOICE; i++)
             n += trk[p].v[i].active && trk[p].v[i].stage != 4u;
+    return n;
+}
+
+/* PIGEON isolates four drum voices from the eight shared song voices. */
+static uint32_t voice_group(const track_t *t)
+{
+#if FELUCCA_KO
+    if(ko_kit(t))return 1u;
+    if(ko_song(t))return 2u;
+#endif
+    return 0;
+}
+static uint32_t voice_budget(const track_t *t) {return voice_group(t)==1u?4u:NVOICE;}
+static uint32_t voice_group_busy(const track_t *t)
+{
+    uint32_t group=voice_group(t),n=0;
+    if(!group)return voices_busy();
+    for(uint32_t p=0;p<NPART;p++)if(voice_group(&trk[p])==group)
+        for(uint32_t i=0;i<NVOICE;i++)n+=trk[p].v[i].active && trk[p].v[i].stage!=4u;
     return n;
 }
 
@@ -148,6 +173,7 @@ static uint32_t voice_victim(const track_t *self, int soft, track_t **pp)
     uint32_t p, i, best = NVOICE, cat = 4;
     for (p = 0; p < NPART; p++) {
         track_t *t = &trk[p];
+        if(voice_group(self) && voice_group(t)!=voice_group(self))continue;
         uint32_t mode = trk_vmode(t);
         uint32_t low = mode == V_POLY ? lowest_held(t) : NVOICE;
         if (soft && t == self)
@@ -188,7 +214,7 @@ static int voice_room(track_t *t, int soft)
 {
     track_t *vp = 0;
     uint32_t k;
-    if (voices_busy() < NVOICE)
+    if (voice_group_busy(t) < voice_budget(t))
         return 1;
     k = voice_victim(t, soft, &vp);
     if (k == NVOICE)
@@ -227,7 +253,7 @@ static voice_t *voice_alloc(track_t *t, uint32_t note)
             return voice_reuse(t, &t->v[i]);
         nfree += !t->v[i].active;
     }
-    if (nfree && voices_busy() >= NVOICE) {
+    if (nfree && voice_group_busy(t) >= voice_budget(t)) {
         track_t *vp = 0;
         uint32_t k = voice_victim(t, 0, &vp);
         if (k < np && vp == t)
@@ -394,9 +420,39 @@ static void mono_remove(track_t *t, uint32_t note)
 
 static void trk_note_on(track_t *t, uint32_t note, uint32_t vel)
 {
+#if FELUCCA_SAMPLER_ONLY
+    if (t>=trk+SAMPLER_PARTS || !eng_ok(t->eng_req)) return;
+#endif
     uint32_t any = 0, i, mode = trk_vmode(t);
-    if (t->p[P_MUTE])
-        return;
+#if FELUCCA_KO
+    if (ko_muted(t)) return;
+#else
+    if (t->p[P_MUTE]) return;
+#endif
+#if FELUCCA_KO
+    if (ko_song(t) && !((ko_seq_firing|ko_queue_firing) & (1u<<(t-trk)))) {
+        int stopped = 0;
+        for (i = 0; i < NVOICE; i++) {
+            voice_t *v = &t->v[i];
+            if (v->active && v->gate && v->note == note &&
+                ((uint32_t)v->s[4] & (KO_VOICE | KO_V_LATCH)) == (KO_VOICE | KO_V_LATCH)) {
+                v->s[4] &= (int32_t)~(KO_V_LATCH | KO_V_NO_LOOP);
+                v->gate = 0; v->stage = 3; stopped = 1;
+            }
+        }
+        if (stopped) return;                         /* press again: release the latched chop */
+    }
+#endif
+#if FELUCCA_KO
+    if(ko_song(t)) {
+        uint32_t id=FELUCCA_KO_DUAL && t==trk+2;
+        const ko_table_t *tab=&ko_states[id].table[ko_states[id].current];
+        uint32_t j=tab->n?slc_note_slice(t->p,note,tab->n):KO_CHOPS;
+        uint32_t group=j<tab->n?tab->chop[j].rsv>>KO_CHOKE_SHIFT:0;
+        for(i=0;i<NVOICE;i++)if(t->v[i].active && (ko_choke[id] ||
+            (group && (ko_env_flags[id][i]>>KO_CHOKE_SHIFT)==group)))voice_kill(&t->v[i]);
+    }
+#endif
     if (t->xf_on || t->eng_req != t->engine) {          /* engine switch under way: after the fade */
         for (i = 0; i < t->xp_n && t->xp_note[i] != note; i++)
             ;
@@ -467,6 +523,11 @@ static void trk_note_off(track_t *t, uint32_t note)
     }
     for (i = 0; i < NVOICE; i++)                        /* a fallback above already has its new pitch */
         if (t->v[i].note == note && t->v[i].gate) {
+#if FELUCCA_KO
+            if (ko_song(t) && t->v[i].active &&
+                ((uint32_t)t->v[i].s[4] & (KO_VOICE | KO_V_LATCH)) == (KO_VOICE | KO_V_LATCH))
+                continue;                           /* latch applies to key, MIDI and sequencer note events */
+#endif
             t->v[i].gate = 0;
             t->v[i].stage = 3;
         }
@@ -476,6 +537,10 @@ static void trk_all_off(track_t *t)
 {
     uint32_t i;
     for (i = 0; i < NVOICE; i++) {
+#if FELUCCA_KO
+        if (t->engine == 13u && ((uint32_t)t->v[i].s[4] & KO_VOICE))
+            t->v[i].s[4] &= (int32_t)~(KO_V_NO_LOOP | KO_V_LATCH);
+#endif
         t->v[i].gate = 0;
         t->v[i].stage = t->v[i].active ? 3 : 0;
     }
@@ -710,6 +775,12 @@ static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)
         if (!v->active)
             continue;
         {
+#if FELUCCA_KO
+            if(ko_song(t) && ((uint32_t)v->s[4]&KO_VOICE) && v->stage!=4u &&
+                (ko_env_release[FELUCCA_KO_DUAL && t==trk+2][i] ||
+                 (((uint32_t)v->s[4]&KO_V_NO_LOOP) && !(ko_env_flags[FELUCCA_KO_DUAL && t==trk+2][i]&KO_GATE)))) env=32767;
+            else
+#endif
             env = env_tick(t, v);
             if (e->ownenv && v->active) {               /* the engine's envelopes (FM6): they end the voice */
                 if (e->done(t, v)) {

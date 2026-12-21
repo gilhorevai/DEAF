@@ -56,6 +56,13 @@ enum { MD_OFF, MD_PITCH, MD_CUT, MD_SHP, MD_AMP, MD_PAN, MD_DIST, MD_CHO, MD_DLY
 _Static_assert(NELEM(N_MSRC) == MS_N && NELEM(N_MDST) == MD_N, "N_MSRC / N_MDST == MS_* / MD_*");
 _Static_assert(P_M2SRC == P_M1SRC + 3 && P_M4AMT == P_M1SRC + 11 && P_M4AMT + 1 == P_FM1_ATK, "matrix slots: 3 ids each");
 #define NMSLOT 4u
+#if FELUCCA_AT
+#define AT_DST(p) ((p)[P_ATDST])
+#define AT_AMT(p) ((p)[P_ATAMT])
+#else                      /* DEAF sampler profile: no AFTERTOUCH parameters (core.h FELUCCA_AT) */
+#define AT_DST(p) 0
+#define AT_AMT(p) 0
+#endif
 #define NMSLOT_ALL (NMSLOT + 1u)  /* + 1.8's AFTERTOUCH (VOICE 3): a slot of its own, its source AT (P_ATDST, P_ATAMT) */
 #define MS_VOICE(s) ((s) >= MS_ENV && (s) <= MS_RAND)             /* a value per voice */
 #define MS_BIPOLAR(s) ((s) == MS_LFO || (s) == MS_KEY || (s) == MS_RAND || (s) >= MS_SH)
@@ -63,10 +70,10 @@ _Static_assert(P_M2SRC == P_M1SRC + 3 && P_M4AMT == P_M1SRC + 11 && P_M4AMT + 1 
 
 /* slot k's source, destination, amount (k == NMSLOT: AFTERTOUCH's) */
 static inline uint32_t ms_src(const int16_t *p, uint32_t k) { return k < NMSLOT ? (uint32_t)p[P_M1SRC + 3u * k] : MS_AT; }
-static inline int32_t ms_dst(const int16_t *p, uint32_t k) { return k < NMSLOT ? p[P_M1DST + 3u * k] : p[P_ATDST]; }
-static inline int32_t ms_amt(const int16_t *p, uint32_t k) { return k < NMSLOT ? p[P_M1AMT + 3u * k] : p[P_ATAMT]; }
+static inline int32_t ms_dst(const int16_t *p, uint32_t k) { return k < NMSLOT ? p[P_M1DST + 3u * k] : AT_DST(p); }
+static inline int32_t ms_amt(const int16_t *p, uint32_t k) { return k < NMSLOT ? p[P_M1AMT + 3u * k] : AT_AMT(p); }
 /* the slots to look at: AFTERTOUCH's only while it routes (the matrix's own loops as before otherwise) */
-static inline uint32_t ms_n(const int16_t *p) { return NMSLOT + (p[P_ATDST] && p[P_ATAMT]); }
+static inline uint32_t ms_n(const int16_t *p) { return NMSLOT + (AT_DST(p) && AT_AMT(p)); }
 
 /* the track parameter of a per-block destination */
 static uint32_t mod_param(uint32_t d)
@@ -171,8 +178,8 @@ static __attribute__((noinline)) int32_t mod_depth(const track_t *t, int32_t lfo
         if (p[P_M1DST + 3u * k] == MD_DEPTH && p[P_M1AMT + 3u * k] && s && s < MS_N)
             g = mulq15(g, mod_gain(s == MS_LFO && p[P_LPOL] ? MS_ENV : s, mod_tsrc(t, s, lfo), p[P_M1AMT + 3u * k]));
     }
-    if (p[P_ATDST] == MD_DEPTH && p[P_ATAMT])           /* 1.8: AFTERTOUCH's */
-        g = mulq15(g, mod_gain(MS_AT, mod_tsrc(t, MS_AT, lfo), p[P_ATAMT]));
+    if (AT_DST(p) == MD_DEPTH && AT_AMT(p))           /* 1.8: AFTERTOUCH's */
+        g = mulq15(g, mod_gain(MS_AT, mod_tsrc(t, MS_AT, lfo), AT_AMT(p)));
     return g;
 }
 
@@ -219,7 +226,7 @@ static __attribute__((noinline)) int mod_begin(track_t *t)
 {
     const int16_t *p = t->p;
     int32_t lfo, off[NMSLOT_ALL];
-    uint32_t k, j, at = p[P_ATDST] && p[P_ATAMT] && p[P_ATDST] < MD_VEL;
+    uint32_t k, j, at = AT_DST(p) && AT_AMT(p) && AT_DST(p) < MD_VEL;
     modw_t *mw = &MOD(t);
     mw->on = 0;
     for (k = 0; k < NMSLOT; k++)                        /* (VEL and TIME: at the notes, not here) */
@@ -239,7 +246,7 @@ static __attribute__((noinline)) int mod_begin(track_t *t)
     for (; k < NMSLOT; k++)
         mod_slot(t, mw, off, lfo, (uint32_t)p[P_M1SRC + 3u * k], (uint32_t)p[P_M1DST + 3u * k], p[P_M1AMT + 3u * k]);
     if (at)                                             /* 1.8: AFTERTOUCH's */
-        mod_slot(t, mw, off, lfo, MS_AT, (uint32_t)p[P_ATDST], p[P_ATAMT]);
+        mod_slot(t, mw, off, lfo, MS_AT, (uint32_t)AT_DST(p), AT_AMT(p));
     for (j = 0; j < mw->nk; j++) {
         uint32_t id = mw->kid[j];
         const param_desc_t *pd = id >= P_E0 ? &ENGINES[t->engine]->edit[id - P_E0] : &TP[id];
