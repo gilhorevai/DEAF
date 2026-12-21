@@ -1445,6 +1445,16 @@ static int autosave_boot(int allowed)
 #else
     (void)allowed;
 #endif
+    if (!(chord_cfg_c & 0x20u)) {                  /* DEAF, the first start: track 1 plays CoralFlower's chords (CHRD CORAL, with the bass),
+                                                    * so HOME is CoralFlower's play screen; once, MENU / the CHORD page can change it */
+        chord_cfg_c |= 0x20u;
+        trk[0].p[P_CHRD] = CH_CORAL;
+        trk[0].p[P_VOIC] = VC_BASS;
+#if FELUCCA_FLASH
+        if (flash_ok)
+            settings_save();
+#endif
+    }
     as.saved = as.seen = autosave_sig();
     as.t = fm1_ms;
     proj_kept_now();

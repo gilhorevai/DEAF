@@ -80,6 +80,33 @@ int main(void)
         keys(0);
         chord_cfg_c = 0u; ui.home = 0; ui.force = 1; ui_draw();
     }
+    {   deaf_form_t f; uint32_t before, after; persist_t pp;           /* SEL's chord editor: the forms, in the engine and saved */
+        reset(); chord_cfg_c = 0u; memset(chord_form_c, 0, sizeof chord_form_c);
+        keys(1u << key_of_button(1) | 1u << key_of_lower(7)); before = coral_n[0]; keys(0);
+        coral_form_get(1, &f); f.type = DEAF_T_MIN; f.add = DEAF_A_b7 | DEAF_A_9 | DEAF_A_11; coral_form_put(1, &f);
+        keys(1u << key_of_button(1) | 1u << key_of_lower(7)); after = coral_n[0];
+        bad += check("editor: an edited button plays its new form (more notes)", after > before && coral[0].cfg.top[1].type == DEAF_T_MIN);
+        keys(0);
+        coral_ed_f = 1; coral_btn_sel = 0;
+        keys(1u << key_of_button(3));
+        bad += check("editor: a button key picks the button", coral_btn_sel == 3u && coral_sel() == 3u);
+        keys(0); coral_ed_f = 0;
+        memset(&pp, 0, sizeof pp); settings_export(&pp);
+        memset(chord_form_c, 0, sizeof chord_form_c); settings_import(&pp, sizeof pp);
+        coral_form_get(1, &f);
+        bad += check("editor: the forms are saved and come back", f.type == DEAF_T_MIN && f.add == (DEAF_A_b7 | DEAF_A_9 | DEAF_A_11) && (chord_form_c[1] & 0x8000u));
+        pp.favorites.factory[13][6] = 0xFF; pp.favorites.factory[13][7] = 0xFF; settings_import(&pp, sizeof pp);
+        bad += check("editor: a stored form it does not know is the default", chord_form_c[1] == 0u);
+        memset(chord_form_c, 0, sizeof chord_form_c);
+    }
+    {   uint32_t g0, g1;                             /* the bass sounds on its own track (CoralFlower's bass synth), the chord on this one */
+        reset(); trk[0].p[P_VOIC] = VC_BASS; trk[1].p[P_VOICE] = V_POLY;
+        keys(1u << key_of_button(1) | 1u << key_of_lower(7));
+        g0 = ngated(&trk[0]); g1 = ngated(&trk[1]);
+        bad += check("bass: the chord stays on its track, the bass note is on the bass track", g0 >= 3u && g1 == 1u);
+        keys(0);
+        bad += check("bass: letting go ends it on both", ngated(&trk[0]) == 0u && ngated(&trk[1]) == 0u);
+    }
     reset();                                         /* SCL CHR: the bottom keys are still in a key (C major), as CoralFlower's */
     trk[0].p[P_SCALE] = 0; trk[0].p[P_ROOT] = 0;
     keys(1u << key_of_lower(5));
@@ -184,7 +211,7 @@ int main(void)
         p.favorites.factory[13][30] = 200; p.favorites.factory[13][31] = 99;
         settings_import(&p, (int)sizeof p);
         bad += check("CHORD menu: a code it does not know is the default", chord_strum_ms() == 40u && chord_bass_oct() == 0);
-        { uint32_t e, ok = 1; for (e = 0; e < NENGINES; e++) ok &= ENGINES[e]->npresets <= 240u;
+        { uint32_t e, ok = 1; for (e = 0; e < NENGINES; e++) ok &= ENGINES[e]->npresets <= 240u && (e < 12u || ENGINES[e]->npresets <= 32u);
           bad += check("CHORD menu: no engine's favourites reach the two bytes it uses", ok); }
         chord_strum_c = chord_bassoct_c = 0;
     }

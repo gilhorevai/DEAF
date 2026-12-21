@@ -101,8 +101,15 @@ static int settings_import(persist_t *p, int n)
         uint8_t *f = p->favorites.factory[13];
         chord_strum_c = f[30] < 6u ? f[30] : 0u;
         chord_bassoct_c = f[31] < 7u ? f[31] : 0u;
-        chord_cfg_c = (uint8_t)((f[29] & 0x13u) | (f[29] >> 2 & 3u) % 3u << 2);   /* CORAL HOME: algorithm, quantize; bit 4: BUNKER applied */
+        chord_cfg_c = (uint8_t)((f[29] & 0x33u) | (f[29] >> 2 & 3u) % 3u << 2);   /* CORAL HOME: algorithm, quantize; bit 4: BUNKER applied */
 
+        {   uint32_t i;                              /* the edited chord forms: Top in [13][4..25], Side in [12][4..17], 16 bits each */
+            for (i = 0; i < 18u; i++) {
+                const uint8_t *g = i < 11u ? &p->favorites.factory[13][4u + 2u * i] : &p->favorites.factory[12][4u + 2u * (i - 11u)];
+                uint32_t v = (uint32_t)g[0] | (uint32_t)g[1] << 8;
+                chord_form_c[i] = (uint16_t)((v & 0x8000u) && ((v >> 3) & 31u) < DEAF_NADDS && (v & 7u) < DEAF_NTYPES && ((v >> 8) & 7u) <= 4u ? v : 0u);
+            }
+        }
     }
     if (p->panel.magic == PANEL_MAGIC) panel = p->panel;
     return current ? 1 : 2;
@@ -123,5 +130,12 @@ static void settings_export(persist_t *p)
     p->favorites.factory[13][30] = chord_strum_c;      /* DEAF: MENU > CHORD */
     p->favorites.factory[13][31] = chord_bassoct_c;
     p->favorites.factory[13][29] = chord_cfg_c;
+    {   uint32_t i;
+        for (i = 0; i < 18u; i++) {
+            uint8_t *g = i < 11u ? &p->favorites.factory[13][4u + 2u * i] : &p->favorites.factory[12][4u + 2u * (i - 11u)];
+            g[0] = (uint8_t)chord_form_c[i];
+            g[1] = (uint8_t)(chord_form_c[i] >> 8);
+        }
+    }
 #endif
 }

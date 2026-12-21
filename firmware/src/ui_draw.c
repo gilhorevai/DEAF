@@ -982,6 +982,17 @@ static void draw_columns(void)
     char val[12];
     const char *unit;
     (void)motion_mask(song.sel, card_mot_mask);       /* (PLAY OFF: no scan) */
+    if (coral_ed()) {                                   /* DEAF: CoralFlower's SEL: the button's TYPE ADD INV BASS */
+        static const char *const IV[5] = {"AUTO", "ROOT", "1ST", "2ND", "3RD"};
+        static const char *const BS[4] = {"ROOT", "2ND", "3RD", "4TH"};
+        deaf_form_t f;
+        coral_form_get(coral_sel(), &f);
+        draw_column(0, "TYPE", deaf_type_name(f.type), "", VAL(0u), -1, ICON_CHIP);
+        draw_column(1, "ADD", deaf_adds_name(deaf_adds_index(f.add)), "", VAL(1u), -1, ICON_CHORUS);
+        draw_column(2, "INV", IV[clamp((int32_t)f.inv + 1, 0, 4)], "", VAL(2u), -1, ICON_ORDER);
+        draw_column(3, "BASS", BS[f.bass & 3u], "", VAL(3u), -1, ICON_SUB);
+        return;
+    }
     if (coral_home()) {                                 /* DEAF: CoralFlower's HOME: QUANTIZE KEY SCALE GLIDE */
         static const char *const QN[3] = {"OFF", "BASIC", "FULL"};
         const track_t *t = TSEL;

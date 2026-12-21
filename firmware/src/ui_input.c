@@ -1407,6 +1407,14 @@ static void layer_lock_input(uint32_t pressed);
 static int page_tap(uint32_t b)
 {
     uint32_t f;
+    if (b == B_SCL && coral_home()) {                   /* DEAF: CoralFlower's SEL, the chord editor, in and out */
+        coral_ed_f = !coral_ed_f;
+        coral_btn_sel = 0;
+        ui.force = 1;
+        return 1;
+    }
+    if (b != B_SCL)
+        coral_ed_f = 0;
     if (b == B_EDIT && detail_on()) {                    /* DETAIL (1.5.1): the step's CHANCE RATCH NUDGE VEL back */
         if (chain_busy())
             ui_message("STOP TO EDIT");
@@ -1848,7 +1856,14 @@ static void ui_input(void)
     } else if (!lay && s != 0)                     /* ALGORITHM: the selected track, on every page */
         track_select((uint32_t)clamp((int32_t)song.sel + (s > 0 ? 1 : -1), 0, NTRK - 1));
     if ((s = glo ? sel : panel_enc(EN_SELECT)) != 0) {   /* SELECT knob = global tempo; */
-        if (!glo && sel_mode() >= SEL_MODW) {         /* MENU > SELECT MODW / VEL (1.5.6, #84): it plays */
+        if (!glo && coral_home() && !lay && !kq) {      /* DEAF: CoralFlower's SELECT: the bass sound (another track's preset;
+                                                         * PRESETS the chord sound; the tempo: GLO + SELECT) */
+            uint8_t keep = song.sel;
+            song.sel = (uint8_t)coral_bass_trk(keep);
+            presets_turn(s);
+            song.sel = keep;
+            ui.force = 1;
+        } else if (!glo && sel_mode() >= SEL_MODW) {         /* MENU > SELECT MODW / VEL (1.5.6, #84): it plays */
             sel_play(sel_mode(), s);
         } else if (!glo && sel_mode() == SEL_PAGE) {   /* MENU > SELECT PAGE (1.5.5, #188): the pages, a detent
                                                          * each (ui.c page_turn); the tempo is GLO + SELECT, CLOCK's
@@ -1892,7 +1907,26 @@ static void ui_input(void)
             ui.hot_col = (uint8_t)k;
             ui.hot_t = 40;
         }
-        if (coral_home()) {                             /* DEAF: QUANTIZE (own), KEY SCALE GLIDE (the track's) */
+        if (coral_ed()) {                               /* DEAF: SEL's TYPE ADD INV BASS of the chord button picked */
+            uint32_t bi = coral_sel();
+            int32_t dd = s > 0 ? 1 : -1;
+            deaf_form_t f;
+            coral_form_get(bi, &f);
+            if (k == 0u) {
+                f.type = (uint8_t)clamp((int32_t)f.type + dd, 0, DEAF_NTYPES - 1);
+            } else if (k == 1u) {
+                int32_t ai = deaf_adds_index(f.add);
+                ai = clamp((ai < 0 ? (dd > 0 ? -1 : DEAF_NADDS) : ai) + dd, 0, DEAF_NADDS - 1);
+                f.add = DEAF_ADDS[ai];
+            } else if (k == 2u) {
+                f.inv = (int8_t)clamp((int32_t)f.inv + dd, -1, 3);
+            } else {
+                f.bass = (uint8_t)clamp((int32_t)f.bass + dd, 0, 3);
+            }
+            coral_form_put(bi, &f);
+            settings_save();
+            ui.force = 1;
+        } else if (coral_home()) {                      /* DEAF: QUANTIZE (own), KEY SCALE GLIDE (the track's) */
             if (k == 0u) {
                 uint32_t q = coral_qnt_ui();
                 q = (uint32_t)clamp((int32_t)q + (s > 0 ? 1 : -1), 0, 2);

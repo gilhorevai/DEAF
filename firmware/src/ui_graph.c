@@ -2259,11 +2259,7 @@ static void graph_coral_home(const track_t *t)
     uint32_t sc = (uint32_t)clamp(t->p[P_SCALE], 0, 15);
     hud_panel(3, 0, 234, graph_h(), HUD_RIVETS);                  /* BUNKER plate, rivets */
     coral_boot();
-    cfg = coral[ti].cfg;
-    cfg.algo = CORAL_ALGO[coral_algo_i()];
-    cfg.quantize = CORAL_QNT[((chord_cfg_c >> 2) & 3u) % 3u];
-    cfg.tonic = (uint8_t)(((uint32_t)t->p[P_ROOT] % 12u + 12u) % 12u);
-    cfg.scale = sc ? CORAL_SCALE[sc] : DEAF_SC_MAJOR;
+    coral_cfg_of(t, &cfg);
     deaf_key_spell(cfg.tonic, cfg.scale, &sp);
     coral_chord_label(ti, m);                                   /* "" when nothing sounds */
     coral_txt(b, m[0] ? m : "-", sizeof b);
@@ -2287,13 +2283,15 @@ static void graph_coral_home(const track_t *t)
         b[i] = 0;
     }
     cv_text_r(228, 6 + AF_M.asc - AF_S.asc, &AF_S, b, T_MID, T_SURF);
-    cv_text_on(12, 33, &AF_S, ALG[coral_algo_i()], T_DIM, T_SURF);
+    cv_text_on(12, 33, &AF_S, coral_ed_f ? "SEL: EDIT THE BUTTON PICKED (PRESS ONE)" : ALG[coral_algo_i()], coral_ed_f ? T_ACCENT : T_DIM, T_SURF);
     nb = cfg.algo == DEAF_ALG_TOP || cfg.algo == DEAF_ALG_TOP_LOCK ? DEAF_TOP_NBTN : DEAF_SIDE_NBTN;
     for (i = 0; i < nb; i++) {                                  /* the chord buttons */
         int32_t x = 11 + (int32_t)i * 20;
         uint32_t on = (coral[ti].out.buttons >> i) & 1u;
         deaf_form_label(deaf_button_form(&cfg, (int)i), d);
         coral_txt(b, deaf_is_off(&cfg, (int)i) ? "HLD" : d, 5);
+        if (coral_ed_f && coral_sel() == (cfg.algo == DEAF_ALG_TOP || cfg.algo == DEAF_ALG_TOP_LOCK ? i : DEAF_TOP_NBTN + i))
+            cv_rrect(x - 1, 45, 20, 20, 4, T_ACCENT, T_SURF);          /* the button the editor has */
         cv_rrect(x, 46, 18, 18, 3, on ? T_THEME : T_RAISE, T_SURF);
         cv_text_in(x, 46 + CAP_IN(S, 18), 18, &AF_S, b, on ? T_INK : T_MID, on ? T_THEME : T_RAISE);
     }
@@ -2316,7 +2314,9 @@ static void graph_coral_home(const track_t *t)
 static uint32_t coral_home_sig(const track_t *t)               /* what graph_coral_home shows */
 {
     uint32_t ti = trk_index(t), h = 2166136261u, i;
-    h = (h ^ chord_cfg_c) * 16777619u;
+    h = (h ^ chord_cfg_c ^ (uint32_t)coral_ed_f << 8 ^ (uint32_t)coral_btn_sel << 9 ^ (uint32_t)(coral_ed_f ? coral_sel() : 0u) << 12) * 16777619u;
+    for (i = 0; i < 18u; i++)
+        h = (h ^ chord_form_c[i]) * 16777619u;
     h = (h ^ (uint32_t)(t->p[P_ROOT] + 64 * t->p[P_SCALE])) * 16777619u;
     h = (h ^ coral[ti].out.buttons ^ ((uint32_t)coral[ti].out.root_pc << 16) ^ coral[ti].out.serial * 31u) * 16777619u;
     h = (h ^ (uint32_t)coral[ti].out.sounding) * 16777619u;
