@@ -135,6 +135,30 @@ int main(void)
         bad += check("playback: +OCT adds a bass note under the recorded chord", ngated(t0) == 4u);
         seq_release(t0);
     }
+    {   persist_t p;                                 /* MENU > CHORD: the values, their saved bytes, an old save, a bad byte */
+        chord_strum_c = chord_bassoct_c = 0;
+        bad += check("CHORD menu: the defaults are 40 ms and octave 0",
+                     menu_get(MI_STRUM) == 2u && menu_get(MI_BASSOCT) == 3u && !strcmp(menu_vname(MI_STRUM, 2), "40 MS") &&
+                     chord_strum_ms() == 40u && chord_bass_oct() == 0);
+        menu_put(MI_STRUM, 4); menu_put(MI_BASSOCT, 1);
+        bad += check("CHORD menu: 80 ms, octave -2", chord_strum_ms() == 80u && chord_bass_oct() == -2 &&
+                     menu_get(MI_STRUM) == 4u && menu_get(MI_BASSOCT) == 1u);
+        { uint32_t v, ok = 1;
+          for (v = 0; v < 6u; v++) { menu_put(MI_STRUM, v); ok &= menu_get(MI_STRUM) == v; }
+          for (v = 0; v < 7u; v++) { menu_put(MI_BASSOCT, v); ok &= menu_get(MI_BASSOCT) == v && (uint32_t)(chord_bass_oct() + 3) == v; }
+          bad += check("CHORD menu: every value reads back as put", ok); }
+        menu_put(MI_STRUM, 0); menu_put(MI_BASSOCT, 6);
+        memset(&p, 0, sizeof p); settings_export(&p);
+        bad += check("CHORD menu: saved in factory[13][30..31]", p.favorites.factory[13][30] == 1u && p.favorites.factory[13][31] == 6u);
+        chord_strum_c = chord_bassoct_c = 0;
+        bad += check("CHORD menu: an import brings them back", settings_import(&p, (int)sizeof p) == 1 && chord_strum_ms() == 20u && chord_bass_oct() == 3);
+        p.favorites.factory[13][30] = 200; p.favorites.factory[13][31] = 99;
+        settings_import(&p, (int)sizeof p);
+        bad += check("CHORD menu: a code it does not know is the default", chord_strum_ms() == 40u && chord_bass_oct() == 0);
+        { uint32_t e, ok = 1; for (e = 0; e < NENGINES; e++) ok &= ENGINES[e]->npresets <= 240u;
+          bad += check("CHORD menu: no engine's favourites reach the two bytes it uses", ok); }
+        chord_strum_c = chord_bassoct_c = 0;
+    }
     printf("CORAL mode: %s\n", bad ? "FAILED" : "PASSED");
     return bad != 0;
 }

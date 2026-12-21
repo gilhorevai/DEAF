@@ -781,6 +781,16 @@ static void coral_chord_label(uint32_t ti, char out[16])
     deaf_key_spell(coral[ti].cfg.tonic, coral[ti].cfg.scale, &sp);
     deaf_chord_name(coral[ti].out.root_pc, coral[ti].out.mask, coral[ti].out.bass_pc, &sp, out);
 }
+/* MENU > CHORD (menu_items.c MI_STRUM / MI_BASSOCT): STRUM = the gap between a strum's notes, BASS OCT = the bass
+ * note's octave. Saved in two bytes no engine uses (favorites.factory[13][30..31], settings_persist.c); 0 = the
+ * defaults of before (40 ms, octave 0), so an old setting reads as it always did */
+static const uint8_t CHORD_STRUM_MS[6] = {40, 20, 30, 60, 80, 120};      /* by the stored code (0 = the default) */
+static uint32_t chord_strum_ms(void) { return CHORD_STRUM_MS[chord_strum_c < 6u ? chord_strum_c : 0u]; }
+static int32_t chord_bass_oct(void)                                      /* stored 0, -1, -2, -3, +1, +2, +3 */
+{
+    uint32_t c = chord_bassoct_c < 7u ? chord_bassoct_c : 0u;
+    return c < 4u ? -(int32_t)c : (int32_t)c - 3;
+}
 static void coral_sync(track_t *t, uint32_t ti)                  /* KEY / SCALE of the track into the engine */
 {
     deaf_chord_cfg_t cfg = coral[ti].cfg;
@@ -857,6 +867,7 @@ static void coral_key(uint32_t k, track_t *t, int down)
             uint8_t bn[2];
             int nb, q;
             deaf_bass_defaults(&bc);
+            bc.oct = (int8_t)chord_bass_oct();
             nb = deaf_bass_of(&coral[ti].out, &bc, bn);
             for (q = 0; q < nb; q++) {
                 for (j = 0; j < nn && now[j] != bn[q]; j++) {}
@@ -884,7 +895,7 @@ static void coral_key(uint32_t k, track_t *t, int down)
     }
     if ((voic == VC_STRUP || voic == VC_STRUD) && na > 1u) {
         deaf_strum_t sp;
-        uint32_t gap = deaf_strum_gap(DEAF_STRUM_DEF_MS, (uint32_t)FS);
+        uint32_t gap = deaf_strum_gap(chord_strum_ms(), (uint32_t)FS);
         deaf_strum_plan(&sp, add, (int)na, voic == VC_STRUP ? DEAF_STRUM_UP : DEAF_STRUM_DOWN, 1, 0, gap, 0);
         for (i = 0; i < sp.n; i++) {
             if (sp.at[i] == 0u || coral_qn >= CORAL_Q) {
@@ -1223,6 +1234,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
         for (i = 1; i < mn; i++)
             lo = nn[i] < lo ? nn[i] : lo;
         b = 28u + (lo % 12u + 12u - 28u % 12u) % 12u;           /* the root's pitch class in the bass zone E1..G3 */
+        b = (uint32_t)clamp((int32_t)b + 12 * chord_bass_oct(), 12, 96);
         for (i = 0; i < m && nn[i] != b; i++)
             ;
         if (i == m) {
@@ -1236,7 +1248,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
         seq_release(t);
     if (!slide_in && mn > 1u && t->p[P_CHRD] == CH_CORAL && (t->p[P_VOIC] == VC_STRUP || t->p[P_VOIC] == VC_STRUD)) {
         deaf_strum_t sp;                                        /* DEAF: a recorded chord strums as the keys do (STRU / STRD) */
-        uint32_t gap = deaf_strum_gap(DEAF_STRUM_DEF_MS, (uint32_t)FS), ti = trk_index(t) % NTRK;
+        uint32_t gap = deaf_strum_gap(chord_strum_ms(), (uint32_t)FS), ti = trk_index(t) % NTRK;
         uint8_t cn[4];
         for (i = 0; i < mn && i < 4u; i++)
             cn[i] = nn[i];

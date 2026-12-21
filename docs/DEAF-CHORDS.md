@@ -170,3 +170,11 @@ Every test runs a second time under UBSan when the compiler supports it.
    the project.
 6. **Sampler:** add the sampler instrument mode, a voice group of 4 chord voices + 1 bass voice, and the UI pages.
 7. **Tests:** hostsim tests `chord_track_test` and `chord_strum_test`, and regress/CPU entries.
+
+## MENU > CHORD (settings)
+
+Two saved settings on their own MENU tab (the last tab, CHORD): **STRUM** (the gap between a strum's notes: 20, 30, 40, 60, 80
+or 120 ms; default 40) and **BASS OCT** (the +OCT bass note's octave, -3..+3; default 0). They apply to the live CORAL keys and to
+recorded chords on playback (VOIC STRU / STRD / +OCT). Stored in `favorites.factory[13][30..31]` (bytes no engine uses; the saved
+record keeps its size and version), 0 = the old behaviour, so an older save reads exactly as before and an unknown code reads as
+the default. The editor's MENU_DESC does not list them (device only).
