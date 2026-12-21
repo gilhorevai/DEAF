@@ -54,11 +54,13 @@ int main(void)
     }
     CHECK(deaf_strum_order(cmaj, 0, DEAF_STRUM_UP, 1, o) == 0, "no notes");
 
-    /* the gap: ms to ticks; under 5 ms the default 40 ms (cfa_tick) */
+    /* the gap: ms to ticks; 0 = unset: 40 ms; 1..4 ms clamp to 5 ms (C-04) */
     CHECK(deaf_strum_gap(10, 1000) == 10, "gap 10 ms at 1 kHz");
     CHECK(deaf_strum_gap(25, TPS) == 25u * 44100u * 256u / 1000u, "gap 25 ms in q8 samples: %u", deaf_strum_gap(25, TPS));
     CHECK(deaf_strum_gap(0, TPS) == deaf_strum_gap(40, TPS), "gap 0 -> 40 ms");
-    CHECK(deaf_strum_gap(4, TPS) == deaf_strum_gap(40, TPS), "gap 4 -> 40 ms");
+    CHECK(deaf_strum_gap(4, TPS) == deaf_strum_gap(5, TPS), "gap 4 -> 5 ms");
+    CHECK(deaf_strum_gap(2, TPS) == deaf_strum_gap(5, TPS) && deaf_strum_gap(1, TPS) == 5u * 44100u * 256u / 1000u,
+          "gap 1..2 ms -> 5 ms, not 40");
     CHECK(deaf_strum_gap(5, TPS) == 5u * 44100u * 256u / 1000u, "gap 5 kept");
     CHECK(deaf_strum_gap(1000, TPS) == TPS, "gap 1 s: no overflow");
 
@@ -76,6 +78,24 @@ int main(void)
     CHECK(p.at[2] == 200, "limit not reached: gap kept");
     n = deaf_strum_plan(&p, cmaj, 1, DEAF_STRUM_UP, 1, 42, 100, 1);
     CHECK(n == 1 && p.at[0] == 42, "one note: at start");
+
+    /* C-03: limit = the swung step length, odd and even steps, swing 100 (70 / 30) */
+    {
+        unsigned base = 1000, k;
+        static const uint8_t six[6] = {40, 43, 47, 50, 54, 57};
+        for (k = 0; k < 4; k++) {
+            unsigned len = deaf_swing_step_len(base, k, 100), start = deaf_swing_step_start(base, k, 100);
+            n = deaf_strum_plan_step(&p, six, 6, DEAF_STRUM_UP, 1, base, k, 100, 0, 1000, 1000);   /* 1 s gaps: shrink */
+            CHECK(n == 6 && p.at[0] == start && p.at[5] < start + len, "swing 100 step %u: last %u inside [%u,%u)", k,
+                  p.at[5], start, start + len);
+            n = deaf_strum_plan(&p, six, 6, DEAF_STRUM_UP, 1, start, 400, len);
+            CHECK(p.at[5] < start + len, "swing 100 step %u: swung limit holds", k);
+            n = deaf_strum_plan(&p, six, 6, DEAF_STRUM_UP, 1, start, 190, base);   /* the old misuse: base as limit */
+            if (k & 1u)
+                CHECK(p.at[5] >= start + len, "odd swung step: the BASE limit overruns the step (why C-03)");
+        }
+        CHECK(deaf_swing_step_len(base, 1, 100) == 600 && deaf_swing_step_len(base, 0, 100) == 1400, "70/30");
+    }
 
     /* swing: as Felucca's swing_step_len, every base and swing, a pair always 2 * base */
     for (b = 1; b < 3000; b += 37)

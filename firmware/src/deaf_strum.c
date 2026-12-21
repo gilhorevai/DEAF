@@ -20,7 +20,7 @@ uint32_t deaf_swing_step_start(uint32_t base, uint32_t idx, int32_t swing)
 
 uint32_t deaf_strum_gap(uint32_t strum_ms, uint32_t ticks_per_s)
 {
-    uint32_t ms = strum_ms >= DEAF_STRUM_MIN_MS ? strum_ms : DEAF_STRUM_DEF_MS;
+    uint32_t ms = strum_ms == 0u ? DEAF_STRUM_DEF_MS : strum_ms < DEAF_STRUM_MIN_MS ? DEAF_STRUM_MIN_MS : strum_ms;
     return ticks_per_s / 1000u * ms + ticks_per_s % 1000u * ms / 1000u;   /* (no 64-bit division: none in libc.c) */
 }
 
@@ -66,4 +66,11 @@ int deaf_strum_plan(deaf_strum_t *p, const uint8_t *notes, int n, int mode, int 
         p->at[i] = start + gap * (uint32_t)i;
     p->n = (uint8_t)k;
     return k;
+}
+
+int deaf_strum_plan_step(deaf_strum_t *p, const uint8_t *notes, int n, int mode, int oct, uint32_t base, uint32_t idx,
+                         int32_t swing, uint32_t nudge, uint32_t strum_ms, uint32_t ticks_per_s)
+{
+    return deaf_strum_plan(p, notes, n, mode, oct, deaf_swing_step_start(base, idx, swing) + nudge,
+                           deaf_strum_gap(strum_ms, ticks_per_s), deaf_swing_step_len(base, idx, swing));
 }

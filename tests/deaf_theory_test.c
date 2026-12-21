@@ -150,6 +150,85 @@ int main(void)
         CHECK(!strcmp(l, "9"), "label 9 alone (got %s)", l);
     }
 
+    /* C-01: all-caps labels: minor and major differ once lowercase folds to capitals; every name is unique */
+    {
+        static char names[8 * DEAF_NADDS][32], labs[8 * DEAF_NADDS][20], onames[8 * DEAF_NADDS][16], olabs[8 * DEAF_NADDS][8];
+        uint32_t masks[8 * DEAF_NADDS];
+        int t, a, n = 0, x, y, root;
+        deaf_spell_t sk;
+        deaf_form_t f = {0, 0, 0, 0};
+        char s[32];
+        deaf_key_spell(0, 0, &sk);
+        deaf_chord_name_caps(0, mk(DEAF_T_MIN, DEAF_A_b7), -1, &sk, s);
+        CHECK(!strcmp(s, "C MIN7"), "caps min7 (got %s)", s);
+        deaf_chord_name_caps(0, mk(DEAF_T_MAJ, DEAF_A_7), -1, &sk, s);
+        CHECK(!strcmp(s, "C MAJ7"), "caps maj7 (got %s)", s);
+        deaf_chord_name_caps(0, mk(DEAF_T_MAJ, DEAF_A_b7), -1, &sk, s);
+        CHECK(!strcmp(s, "C7"), "caps dom7 (got %s)", s);
+        deaf_chord_name_caps(0, mk(DEAF_T_MIN, 0), -1, &sk, s);
+        CHECK(!strcmp(s, "C MIN"), "caps minor (got %s)", s);
+        deaf_chord_name_caps(0, mk(DEAF_T_MAJ, 0), 7, &sk, s);
+        CHECK(!strcmp(s, "C MAJ/G") || !strcmp(s, "C/G"), "caps slash bass (got %s)", s);
+        deaf_chord_name_caps(0, mk(DEAF_T_MIN, DEAF_A_7), -1, &sk, s);
+        CHECK(!strcmp(s, "C MIN(MAJ7)"), "caps min(maj7) (got %s)", s);
+        deaf_chord_name_caps(0, mk(DEAF_T_DIM, DEAF_A_b7), -1, &sk, s);
+        CHECK(!strcmp(s, "C MIN7FLAT5"), "caps m7b5 (got %s)", s);
+        for (root = 0; root < 12; root++) {
+            deaf_key_spell(root, 0, &sk);
+            n = 0;
+            for (t = DEAF_T_NONE; t < DEAF_NTYPES; t++)
+                for (a = 0; a < DEAF_NADDS; a++) {
+                    uint32_t m = mk(t, DEAF_ADDS[a]);
+                    int dup = 0;
+                    for (x = 0; x < n; x++)
+                        dup |= masks[x] == m;
+                    if (dup)
+                        continue;
+                    masks[n] = m;
+                    deaf_chord_name_caps(root, m, -1, &sk, names[n]);
+                    deaf_chord_name(root, m, -1, &sk, onames[n]);
+                    for (x = 0; names[n][x]; x++)
+                        CHECK(!(names[n][x] >= 'a' && names[n][x] <= 'z'), "caps name has lowercase: %s", names[n]);
+                    n++;
+                }
+            for (x = 0; x < n; x++)
+                for (y = x + 1; y < n; y++)
+                    CHECK(!strcmp(onames[x], onames[y]) || strcmp(names[x], names[y]) != 0,
+                          "root %d: '%s' and '%s' both fold to '%s'", root, onames[x], onames[y], names[x]);
+        }
+        n = 0;                                    /* the key-cap labels, folded: unique per distinct mask */
+        for (t = DEAF_T_NONE; t < DEAF_NTYPES; t++)
+            for (a = 0; a < DEAF_NADDS; a++) {
+                uint32_t m;
+                int dup = 0;
+                f.type = (uint8_t)t;
+                f.add = DEAF_ADDS[a];
+                m = deaf_form_mask(&f);
+                for (x = 0; x < n; x++)
+                    dup |= masks[x] == m;
+                if (dup)
+                    continue;
+                masks[n] = m;
+                deaf_form_label_caps(&f, labs[n]);
+                deaf_form_label(&f, olabs[n]);
+                for (x = 0; labs[n][x]; x++)
+                    CHECK(!(labs[n][x] >= 'a' && labs[n][x] <= 'z') && (unsigned char)labs[n][x] >= 0x20, "caps label: %s", labs[n]);
+                n++;
+            }
+        for (x = 0; x < n; x++)
+            for (y = x + 1; y < n; y++)
+                CHECK(!strcmp(olabs[x], olabs[y]) || strcmp(labs[x], labs[y]) != 0, "form labels %02x%02x%02x%02x and %02x%02x%02x%02x both fold to '%s'", olabs[x][0], olabs[x][1], olabs[x][2], olabs[x][3], olabs[y][0], olabs[y][1], olabs[y][2], olabs[y][3],
+                      labs[x]);
+        f.type = DEAF_T_MIN;
+        f.add = DEAF_A_b7;
+        deaf_form_label_caps(&f, s);
+        CHECK(!strcmp(s, "MIN7"), "label caps min7 (%s)", s);
+        f.type = DEAF_T_MAJ;
+        f.add = DEAF_A_7;
+        deaf_form_label_caps(&f, s);
+        CHECK(!strcmp(s, "MAJ7"), "label caps maj7 (%s)", s);
+    }
+
     /* voicing, auto inversion, bass degree */
     CHECK(deaf_voice(60, mk(DEAF_T_MAJ, 0), 1, v) == 3 && v[0] == 64 && v[1] == 67 && v[2] == 72, "C/E voicing");
     {

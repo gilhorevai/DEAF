@@ -30,11 +30,14 @@ builds the firmware as a single unit (`felucca.c` includes every `.c` file), so 
 - **Names (main loop):** `deaf_key_spell`, `deaf_chord_name`, `deaf_form_label`, `deaf_numeral`.
 - **Strum:**
   - `start = deaf_swing_step_start(step_len, idx, swing) + nudge`.
-  - `gap = deaf_strum_gap(strum_ms, ticks_per_s)`. Gaps under 5 ms become 40 ms.
-  - `deaf_strum_plan(&p, notes, n, DEAF_STRUM_UP|DOWN, octaves, start, gap, step_len)` plays `p.note[i]` at `p.at[i]`.
-    The step length is used as a limit: the gap shrinks so the strum never spills into the next step.
+  - `gap = deaf_strum_gap(strum_ms, ticks_per_s)`. 0 means unset (40 ms); 1..4 ms are raised to 5 ms.
+  - `deaf_strum_plan(&p, notes, n, DEAF_STRUM_UP|DOWN, octaves, start, gap, limit)` plays `p.note[i]` at `p.at[i]`.
+    `limit` must be the **swung** step length, `deaf_swing_step_len(base, idx, swing)` (an odd swung step is shorter
+    than `base`); the gap shrinks so the strum never spills into the next step. `deaf_strum_plan_step(...)` takes
+    base, idx, swing and nudge and does both.
 - **Bass:**
-  - Defaults come from `deaf_bass_defaults(&b)`: zone 12..96, the same as CoralFlower.
+  - Defaults come from `deaf_bass_defaults(&b)`: zone 28..55 (E1..G3, a hip-hop bass);
+    `deaf_bass_defaults_cf(&b)` gives CoralFlower's 12..96.
   - For a low key zone, set `b.lo`/`b.hi` (for example 36..47) and `b.oct`.
   - `deaf_bass_of(&c.out, &b, out)` returns 0–2 notes.
 
@@ -67,6 +70,26 @@ A step on track 4 reuses Felucca's `step_t`. `deaf_chord_step_t` mirrors the thr
   - It keeps each note's scale degree when the two scales have the same number of tones. For example, C major goes
     to C minor as C E G → C Eb G.
   - Otherwise it snaps each note to the new scale.
+
+## Worked example: a hip-hop loop (C minor, DIA7 chords, octave 3)
+
+`deaf_cs_build` with scale MINOR, tonic C, type DIA7, inversion 0, octave 3, degrees 0, 3, 6, 2:
+
+| chord | notes (MIDI) | caps name (`deaf_chord_name_caps`) |
+|---|---|---|
+| i7 | 48 51 55 58 (C Eb G Bb) | C MIN7 |
+| iv7 | 53 56 60 63 (F Ab C Eb) | F MIN7 |
+| VII7 | 58 62 65 68 (Bb D F Ab) | BB7 |
+| III maj7 | 51 55 58 62 (Eb G Bb D) | EB MAJ7 |
+
+With the default bass zone 28..55 the bass plays C2, F2, Bb2, Eb2 (36, 41, 46, 39). The voicing register
+(`reg_hi`, default C5 = 84) folds a whole chord down an octave when its top note would pass C5.
+
+## Labels for an all-caps font
+
+`deaf_chord_name` / `deaf_form_label` keep the CoralFlower names ("Cm7", "M7"); on a font where lowercase folds to
+capitals "m7" and "M7" would read the same. Use `deaf_chord_name_caps` ("C MIN7", "C MAJ7", "C7") and
+`deaf_form_label_caps` ("MIN7", "MAJ7") there.
 
 ## Planned control mapping (CHORD mode: `song.sel == 3`)
 

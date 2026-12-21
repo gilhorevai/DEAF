@@ -75,7 +75,10 @@ typedef struct {
     uint8_t type;      /* DEAF_CT_* */
     int8_t inv;        /* 0..3, DEAF_CS_INV_AUTO */
     int8_t octave;     /* MIDI octave of the tonic: 4 puts the tonic in C4..B4 (C4 = 60) */
+    uint8_t reg_hi;    /* the highest note of the voicing: the whole chord drops an octave while it is above this.
+                        * 0: DEAF_CS_REG_HI (C5 = 84, a keys register C3..C5); 127: no fold */
 } deaf_chord_spec_t;
+#define DEAF_CS_REG_HI 84
 
 /* the form (type and added degrees) of a chord type; DIA / DIA7 have none of their own (*dia = 3 / 4 tones) */
 deaf_form_t deaf_cs_type_form(int type, int *dia);

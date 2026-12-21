@@ -11,6 +11,13 @@ void deaf_bass_defaults(deaf_bass_cfg_t *b)
     b->hi = DEAF_BASS_HI;
 }
 
+void deaf_bass_defaults_cf(deaf_bass_cfg_t *b)
+{
+    deaf_bass_defaults(b);
+    b->lo = DEAF_BASS_CF_LO;
+    b->hi = DEAF_BASS_CF_HI;
+}
+
 int deaf_bass_calc(int root_note, int bass_pc, const deaf_bass_cfg_t *b, uint8_t out[2])
 {
     int n = 0, v, lo, hi, oct;

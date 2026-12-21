@@ -414,6 +414,102 @@ bass:
     (void)k;
 }
 
+/* ---- all-caps names (C-01) ---- */
+static int deaft_cat(char *o, int k, int cap, const char *s)
+{
+    while (*s && k < cap - 1)
+        o[k++] = *s++;
+    o[k] = 0;
+    return k;
+}
+
+static int deaft_starts(const char *s, const char *w)
+{
+    while (*w)
+        if (*s++ != *w++)
+            return 0;
+    return 1;
+}
+
+static char deaft_up(char c) { return (c >= 'a' && c <= 'z') ? (char)(c - 'a' + 'A') : c; }
+
+void deaf_chord_name_caps(int root_pc, uint32_t mask, int bass_pc, const deaf_spell_t *sp, char out[32])
+{
+    char nm[16], rt[4];
+    int k = 0, r = 0, i = 0;
+    deaf_chord_name(root_pc, mask, bass_pc, sp, nm);
+    deaf_pc_name(root_pc, sp, rt);
+    while (rt[r])
+        out[k++] = deaft_up(rt[r++]);
+    i = r;
+    if (nm[i] && !(nm[i] >= '0' && nm[i] <= '9') && nm[i] != '/')
+        out[k++] = ' ';                                   /* "C MIN7", "C DIM", but "C7", "C6", "C5" */
+    while (nm[i] && k < 31 - 6) {
+        const char *w = 0;
+        if (nm[i] == '/' && !(nm[i + 1] >= '0' && nm[i + 1] <= '9')) {   /* a slash bass (6/9 is not one) */
+            while (nm[i] && k < 31 - 1)
+                out[k++] = deaft_up(nm[i++]);
+            break;
+        }
+        if (deaft_starts(nm + i, "maj"))
+            w = "MAJ", i += 3;
+        else if (deaft_starts(nm + i, "dim"))
+            w = "DIM", i += 3;
+        else if (deaft_starts(nm + i, "aug"))
+            w = "AUG", i += 3;
+        else if (deaft_starts(nm + i, "sus"))
+            w = "SUS", i += 3;
+        else if (deaft_starts(nm + i, "add"))
+            w = "ADD", i += 3;
+        else if (nm[i] == 'm')
+            w = "MIN", i++;
+        else if (nm[i] == 'b')
+            w = "FLAT", i++;
+        if (w) {
+            k = deaft_cat(out, k, 31, w);
+        } else {
+            out[k++] = deaft_up(nm[i++]);
+        }
+    }
+    out[k] = 0;
+}
+
+void deaf_form_label_caps(const deaf_form_t *f, char out[20])
+{
+    char l[8];
+    int i, k = 0, small = 0;
+    deaf_form_label(f, l);
+    for (i = 0; l[i] && k < 19 - 4; i++) {
+        unsigned char c = (unsigned char)l[i];
+        const char *w = 0;
+        if (c == 'M')
+            w = "MAJ";
+        else if (c == 'm')
+            w = "MIN";
+        else if (c == 0xB0)
+            w = "DIM";
+        else if (c == 0xF8)
+            w = "HDIM";
+        else if (c == '+')
+            w = "AUG";
+        else if (c == 's')
+            w = "SUS";
+        if (c >= 0x10 && c <= 0x19) {                  /* a small (added) digit: "ADD9", so "7" + 9 differs from "79" */
+            if (!small)
+                k = deaft_cat(out, k, 20, "ADD");
+            out[k++] = (char)('0' + c - 0x10);
+            small = 1;
+            continue;
+        }
+        small = 0;
+        if (w)
+            k = deaft_cat(out, k, 20, w);
+        else
+            out[k++] = deaft_up((char)c);
+    }
+    out[k] = 0;
+}
+
 /* small digits: '0'..'9' -> 0x10..0x19 */
 static int deaft_put_small(char *o, int k, int cap, const char *s)
 {

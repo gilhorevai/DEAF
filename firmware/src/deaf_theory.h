@@ -110,6 +110,15 @@ void deaf_chord_name(int root_pc, uint32_t mask, int bass_pc, const deaf_spell_t
  * the bytes 0x10..0x19 ('0'..'9' + 0x10 - '0'); everything else is ASCII. "M", "m7", "M\x19" = Madd9. 8 bytes. */
 void deaf_form_label(const deaf_form_t *f, char out[8]);
 
+/* C-01: the same two labels for a font with capitals only (lowercase folds to capitals, so "m7" and "M7" would read the
+ * same). Minor / major are words: "C MIN7", "C MAJ7", "C7", "C MIN", "C DIM7", "C AUG", "C SUS4", "C MIN(MAJ7)",
+ * flats of extensions "FLAT5" / "FLAT9", sharps "#"; a slash bass keeps its name ("C MIN7/G"). All-caps, 32 bytes.
+ * Two chords with different masks never give the same text. Names: main loop. */
+void deaf_chord_name_caps(int root_pc, uint32_t mask, int bass_pc, const deaf_spell_t *sp, char out[32]);
+/* the key-cap label of a form in capitals: "MAJ", "MAJ7", "7", "MIN", "MIN7", "MINMAJ7", "DIM", "DIM7", "HDIM", "AUG",
+ * "SUS2", "MAJ7SUS4", "5"; added (small) digits read "ADD9" ("MAJADD9"). 20 bytes. */
+void deaf_form_label_caps(const deaf_form_t *f, char out[20]);
+
 /* --------------------------------------------------------------- voicing --- */
 /* the notes of a chord: root note (MIDI), mask, inversion 0..n-1 (each step moves the lowest tone up an octave);
  * returns how many, low to high (at most 12) */

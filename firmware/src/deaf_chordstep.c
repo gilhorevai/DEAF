@@ -132,6 +132,15 @@ int deaf_cs_build(const deaf_chord_spec_t *s, const uint8_t *prev, int n_prev, u
         inv = 0;
     }
     n = deaf_voice(rn, rmask, inv, v);
+    {   /* the register: a high degree folds the WHOLE chord down an octave (per chord, not per root: the chord keeps
+         * its shape and the voice leading, and no note jumps alone) while its top is over reg_hi */
+        int hi = s->reg_hi ? s->reg_hi : DEAF_CS_REG_HI;
+        while (n > 0 && v[n - 1] > hi && v[0] >= 12 && rn >= 12) {
+            for (i = 0; i < n; i++)
+                v[i] = (uint8_t)(v[i] - 12);
+            rn -= 12;
+        }
+    }
     for (i = 0; i < n; i++)
         out[i] = v[i];
     if (root_pc)

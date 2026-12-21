@@ -99,7 +99,7 @@ int main(void)
     CHECK(notes_are(v, n, 60, 64, 67, -1), "a bad inversion: root position");
     /* AUTO: the closest to the chord before (C -> F: C F A) */
     {
-        deaf_chord_spec_t sp = {DEAF_SC_MAJOR, 0, 3, DEAF_CT_DIA, DEAF_CS_INV_AUTO, 4};
+        deaf_chord_spec_t sp = {DEAF_SC_MAJOR, 0, 3, DEAF_CT_DIA, DEAF_CS_INV_AUTO, 4, 0};
         static const uint8_t prev[3] = {60, 64, 67};
         int rpc = -1, rn = -1;
         n = deaf_cs_build(&sp, prev, 3, v, &rpc, &rn);
@@ -108,7 +108,7 @@ int main(void)
         CHECK(notes_are(v, n, 65, 69, 72, -1), "auto with nothing before: root position");
     }
     {
-        deaf_chord_spec_t bad = {DEAF_NSCALES, 0, 0, 0, 0, 4};
+        deaf_chord_spec_t bad = {DEAF_NSCALES, 0, 0, 0, 0, 4, 0};
         CHECK(deaf_cs_build(&bad, 0, 0, v, 0, 0) == 0, "bad scale");
         bad.scale = 0;
         bad.type = DEAF_NCT;
@@ -137,6 +137,40 @@ int main(void)
                               inv, i, n);
                     }
 
+    /* C-05 / C-06: the keys register: the top note stays <= C5 (84) for every degree and octave 0..9, the chord folds as
+     * a whole (shape and root pitch class kept); reg_hi 127 turns the fold off */
+    {
+        int sc2, d2, o2, t2, jumps = 0;
+        for (sc2 = 0; sc2 < DEAF_NSCALES; sc2 += 3)
+            for (t2 = 0; t2 < DEAF_NCT; t2++)
+                for (o2 = 0; o2 <= 9; o2++) {
+                    int last_rn = -1;
+                    for (d2 = 0; d2 < 16; d2++) {
+                        deaf_chord_spec_t sp = {0, 0, 0, 0, 0, 0, 0}, up;
+                        uint8_t a[4], b2[4];
+                        int na, nb, rpc = -1, rn = 0, rn2 = 0;
+                        sp.scale = (uint8_t)sc2;
+                        sp.tonic = 7;
+                        sp.degree = (uint8_t)d2;
+                        sp.type = (uint8_t)t2;
+                        sp.octave = (int8_t)o2;
+                        na = deaf_cs_build(&sp, 0, 0, a, &rpc, &rn);
+                        up = sp;
+                        up.reg_hi = 127;
+                        nb = deaf_cs_build(&up, 0, 0, b2, 0, &rn2);
+                        CHECK(na == nb && na >= 1, "register: same chord size");
+                        CHECK(a[na - 1] <= 84 || a[0] < 12 || rn < 12, "register: top %d over C5 (sc%d t%d oct%d deg%d)", a[na - 1],
+                              sc2, t2, o2, d2);
+                        CHECK((rn2 - rn) % 12 == 0 && (b2[0] - a[0]) % 12 == 0 && b2[na - 1] - b2[0] == a[na - 1] - a[0],
+                              "register: the fold moves the whole chord by octaves");
+                        if (last_rn >= 0 && (rn > last_rn + 12 || rn < last_rn - 12))
+                            jumps++;
+                        last_rn = rn;
+                    }
+                }
+        CHECK(jumps == 0, "register: the root moves under an octave between degrees (%d jumps)", jumps);
+    }
+
     /* 3. the cut alone: fifth, then doubles, then 9th, 11th, then the highest; never the root */
     {
         static const uint8_t c13[6] = {60, 64, 67, 70, 74, 81};      /* C13: C E G Bb D A */
@@ -162,7 +196,7 @@ int main(void)
 
     /* 4. round trip spec -> step -> fields: notes as built, bass from the bass degree, strum, follow */
     {
-        deaf_chord_spec_t sp = {DEAF_SC_MAJOR, 0, 4, DEAF_CT_DIA7, 0, 4};   /* G7 */
+        deaf_chord_spec_t sp = {DEAF_SC_MAJOR, 0, 4, DEAF_CT_DIA7, 0, 4, 0};   /* G7 */
         deaf_chord_step_t st;
         uint8_t want[4];
         int wn = deaf_cs_build(&sp, 0, 0, want, 0, 0);

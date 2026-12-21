@@ -34,7 +34,10 @@ int main(void)
     int n, m, root, pc, oc, ov;
 
     deaf_bass_defaults(&B);
-    CHECK(B.oct == 0 && !B.octaver && B.lo == 12 && B.hi == 96, "defaults");
+    CHECK(B.oct == 0 && !B.octaver && B.lo == 28 && B.hi == 55, "defaults: zone 28..55 (E1..G3)");
+    deaf_bass_defaults_cf(&B);
+    CHECK(B.lo == 12 && B.hi == 96, "CoralFlower compat zone 12..96");
+    deaf_bass_defaults(&B);
     n = deaf_bass_calc(60, 0, &B, o);
     CHECK(n == 1 && o[0] == 48, "C4 root: C3 bass (%d)", o[0]);
     n = deaf_bass_calc(60, 4, &B, o);
@@ -48,7 +51,12 @@ int main(void)
     CHECK(n == 1 && o[0] == 36, "OCT -1: C2 (808 sub)");
     B.oct = 9;                                   /* clamps to +3 */
     n = deaf_bass_calc(48, 0, &B, o);
-    CHECK(n == 1 && o[0] == 72, "OCT clamp +3 (%d)", o[0]);
+    CHECK(n == 1 && o[0] == 48, "OCT clamp +3, folded into the zone (%d)", o[0]);
+    deaf_bass_defaults_cf(&B);
+    B.oct = 9;
+    n = deaf_bass_calc(48, 0, &B, o);
+    CHECK(n == 1 && o[0] == 72, "OCT clamp +3 in the CoralFlower zone (%d)", o[0]);
+    deaf_bass_defaults(&B);
     B.oct = 0;
     B.octaver = 1;
     n = deaf_bass_calc(60, 0, &B, o);
@@ -57,7 +65,34 @@ int main(void)
     CHECK(deaf_bass_calc(60, -1, &B, o) == 0 && deaf_bass_calc(60, 12, &B, o) == 0, "no bass pc");
     CHECK(deaf_bass_calc(-1, 0, &B, o) == 0 && deaf_bass_calc(128, 0, &B, o) == 0, "bad root");
 
+    /* C-02: the default zone, every root and pitch class: bass in 28..55 (octaver up to 67) */
+    deaf_bass_defaults(&B);
+    for (root = 0; root < 128; root++)
+        for (pc = 0; pc < 12; pc++) {
+            n = deaf_bass_calc(root, pc, &B, o);
+            CHECK(n == 1 && o[0] >= 28 && o[0] <= 55 && o[0] % 12 == pc, "default zone r%d pc%d -> %d", root, pc, o[0]);
+        }
+    /* ... and from the live keys: all 27 keys, every tonic, a few scales */
+    {
+        int tonic, key, sc;
+        for (sc = 0; sc < 3; sc++)
+            for (tonic = 0; tonic < 12; tonic++)
+                for (key = 0; key < 27; key++) {
+                    deaf_chord_cfg_t G;
+                    deaf_chord_t C;
+                    deaf_chord_defaults(&G);
+                    G.tonic = (uint8_t)tonic;
+                    G.scale = (uint8_t)sc;
+                    deaf_chord_init(&C, &G);
+                    deaf_chord_key(&C, 20, 1);
+                    deaf_chord_key(&C, key, 1);
+                    if (deaf_bass_of(&C.out, &B, o) == 1)
+                        CHECK(o[0] >= 28 && o[0] <= 55, "live bass tonic %d key %d -> %d", tonic, key, o[0]);
+                }
+    }
+
     /* every root, pitch class, octave and octaver: the same as CoralFlower's on its own zone */
+    deaf_bass_defaults_cf(&B);
     for (root = 0; root < 128; root++)
         for (pc = 0; pc < 12; pc++)
             for (oc = -3; oc <= 3; oc++)
@@ -89,6 +124,7 @@ int main(void)
     CHECK(n == 1 && o[0] <= 127 && o[0] % 12 == 3, "bad zone kept in MIDI (%d)", o[0]);
 
     /* from the chord model: C4 + Major button (Top layout, printed pitch) -> bass a C an octave under the root */
+    deaf_bass_defaults(&B);
     {
         deaf_chord_cfg_t G;
         deaf_chord_t C;
