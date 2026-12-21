@@ -2248,79 +2248,44 @@ static void coral_txt(char *d, const char *s, uint32_t n)         /* a form labe
     }
     d[k] = 0;
 }
-/* CoralFlower's flower, the CORAL HOME scene (dflora/, the engine of CoralFlower's main screen): the chord grows it (a plant in
- * the Top algorithms, a coral in the Side ones), notes send light up its branches, the sound's loudness opens it. It
- * renders into a 120 x 61 indexed picture, doubled into the panel's canvas */
-#define DFW 120
-#define DFH 61
-static uint8_t dfl_px[DFW * DFH] __attribute__((section(".pool")));
-static dflc_t dfl_cv = {dfl_px, DFW, DFH};
-static dflora_t dflo __attribute__((section(".pool")));
-static uint16_t dfl_rgb[64];                                      /* palette index -> the canvas's (swapped) RGB565 */
-static uint8_t dflo_ready, dflo_src;
-static uint32_t dflo_ms, dflo_serial;
-static uint16_t dfl_c565(uint32_t c) { return swap16((uint16_t)((c >> 8 & 0xF800u) | (c >> 5 & 0x07E0u) | (c >> 3 & 0x001Fu))); }
-static void coral_flora_frame(const track_t *t, const deaf_chord_cfg_t *cfg, uint32_t ti)
+/* DEAF's own scene behind the CORAL HOME: a bunker skyline at dusk-black, a ground line, a radar-green sweep, and a row of
+ * zombies (the RANGE view's art) that shamble to the beat of a half second; a chord drops one zombie for each note it has
+ * and they stand up again, so every chord is a volley. All of it from the palette's tokens (BUNKER by default) */
+#define ZN 8
+static uint32_t zb_ms[ZN];                                       /* when zombie i was hit (0: standing) */
+static uint8_t zb_src;
+static uint32_t zb_serial;
+static void coral_sprite(const hfx_spr_t *s, int32_t x, int32_t y, uint16_t c1, uint16_t c2, uint16_t c3)
 {
-    static const uint8_t QT[DEAF_NTYPES] = {DFL_Q_SINGLE, DFL_Q_MAJOR, DFL_Q_MINOR, DFL_Q_DIM, DFL_Q_AUG, DFL_Q_SUS2, DFL_Q_SUS4, DFL_Q_MAJOR};
-    const deaf_chord_out_t *o = &coral[ti].out;
-    uint32_t i, dt, lvl = 0, src = o->sounding && o->n ? 1u : 0u;
-    if (!dflo_ready) {
-        for (i = 0; i < DFL_PAL_SIZE; i++)
-            dfl_rgb[i] = dfl_c565(dfl_pal_rgb[i]);
-        for (i = 0; i < 8u; i++)
-            dfl_rgb[DFL_L0 + i] = dfl_c565(dfl_back_rgb[i]);
-        dflora_init(&dflo, 0xC0A1F10Eu, DFW / 2, DFH + 1);
-        dflo_ms = fm1_ms;
-        dflo_ready = 1;
-    }
-    dt = fm1_ms - dflo_ms;
-    dflo_ms = fm1_ms;
-    if (dt > 100u)
-        dt = 100u;
-    dflora_set_species(&dflo, cfg->algo == DEAF_ALG_SIDE || cfg->algo == DEAF_ALG_SIDE_LOCK ? DFL_SP_CORAL : DFL_SP_PLANT);
-    dflora_set_key(&dflo, cfg->tonic);
-    dflo.backdrop = DFL_BD_SCENE;
-    if (src != dflo_src || o->serial != dflo_serial) {
-        dfl_chord_t c;
-        dflo_src = (uint8_t)src;
-        dflo_serial = o->serial;
-        c.n = 0;
-        c.bass = -1;
-        if (src) {
-            c.n = (uint8_t)(o->n > 8u ? 8u : o->n);
-            for (i = 0; i < c.n; i++)
-                c.note[i] = o->note[i];
-            c.root = (uint8_t)(o->root_pc % 12u);
-            c.quality = o->single ? DFL_Q_SINGLE : QT[o->type < DEAF_NTYPES ? o->type : 1];
-            dflora_set_chord(&dflo, &c);
-            for (i = 0; i < c.n; i++)
-                dflora_note_on(&dflo, c.note[i], kb_vel);
-        } else {
-            dflora_set_chord(&dflo, &c);
+    int32_t i, j;
+    for (j = 0; j < s->h; j++)
+        for (i = 0; i < s->w; i++) {
+            uint32_t k = (uint32_t)(j * s->w + i), v = (s->d[k >> 2] >> (6u - 2u * (k & 3u))) & 3u;
+            if (v && x + i >= 0 && x + i < (int32_t)cv_w && y + j >= 0 && y + j < (int32_t)cv_h)
+                cv_px[(uint32_t)(y + j) * cv_w + (uint32_t)(x + i)] = swap16(v == 1u ? c1 : v == 2u ? c2 : c3);
         }
-    }
-    for (i = 0; i < NVOICE; i++) {                   /* the loudness: the chord track's strongest voice */
-        int32_t e = t->v[i].active ? t->v[i].env_out : 0;
-        if (e < 0)
-            e = -e;
-        if ((uint32_t)e > lvl)
-            lvl = (uint32_t)e;
-    }
-    dflora_set_level(&dflo, (uint16_t)(lvl > 32767u ? 65535u : lvl * 2u));
-    dflora_tick(&dflo, dt);
-    dflora_render(&dflo, &dfl_cv);
 }
-static void coral_flora_blit(void)                   /* the picture, doubled, into the canvas (all of the panel) */
+static void coral_scene(const deaf_chord_out_t *o)
 {
-    uint32_t x, y;
-    for (y = 0; y < DFH; y++) {
-        uint16_t *r0 = &cv_px[(2u * y) * cv_w], *r1 = r0 + cv_w;
-        const uint8_t *s = &dfl_px[y * DFW];
-        for (x = 0; x < DFW; x++) {
-            uint16_t c = dfl_rgb[s[x] & 63u];
-            r0[2u * x] = r0[2u * x + 1u] = r1[2u * x] = r1[2u * x + 1u] = c;
-        }
+    static const uint8_t SK[20] = {9, 14, 11, 17, 8, 12, 20, 10, 15, 9, 13, 18, 11, 8, 16, 12, 19, 10, 14, 9};
+    static const uint8_t FR[8] = {0, 1, 2, 3, 3, 3, 2, 1};       /* fall, stay down, rise */
+    uint32_t i, now = fm1_ms, src = o->sounding && o->n ? 1u : 0u;
+    if (src && (!zb_src || o->serial != zb_serial))              /* a new chord: one zombie a note goes down */
+        for (i = 0; i < ZN && i < o->n; i++)
+            zb_ms[i] = now | 1u;
+    zb_src = (uint8_t)src;
+    zb_serial = o->serial;
+    cv_rect(0, 0, 240, (int32_t)cv_h, T_BG);
+    for (i = 0; i < 20u; i++)                                    /* the skyline */
+        cv_rect(4 + (int32_t)i * 11 + (int32_t)(i & 1u), 57 - SK[i], 10, SK[i], ux_mix(ux.bg, ux.text, 9));
+    cv_rect(4, 61, 232, 2, ux_mix(ux.bg, ux.text, 18));          /* the ground */
+    for (i = 0; i < 4u; i++)                                     /* the sweep: a radar-green line walking across */
+        cv_rect(4 + (int32_t)(((now / 30u) + i * 58u) % 232u), 4, 1, 59, ux_mix(ux.bg, ux.accent, 14));
+    for (i = 0; i < ZN; i++) {
+        uint32_t e = zb_ms[i] ? now - (zb_ms[i] & ~1u) : 99999u, f = e < 800u ? FR[e / 100u] : 0u;
+        int32_t x = 22 + 28 * (int32_t)i - 8;
+        const hfx_spr_t *sp = &((i ^ (now / 500u)) & 1u ? HFX_STEEL : HFX_PAPER)[f];
+        coral_sprite(sp, x, 37, ux.mid, ux.accent, ux.raise);
     }
 }
 /* text over the scene: the same text in the dark first, a pixel round it, so it reads on the flower and the sky */
@@ -2344,9 +2309,8 @@ static void graph_coral_home(const track_t *t)
     coral_boot();
     coral_cfg_of(t, &cfg);
     deaf_key_spell(cfg.tonic, cfg.scale, &sp);
-    coral_flora_frame(t, &cfg, ti);                              /* CoralFlower's flower, the whole panel behind the rest */
-    coral_flora_blit();
-    hud_panel(3, 0, 234, graph_h(), HUD_NOFILL);                 /* a bevelled edge round the scene */
+    coral_scene(&coral[ti].out);                                 /* DEAF's own scene behind the rest */
+    hud_panel(3, 0, 234, graph_h(), HUD_RIVETS | HUD_NOFILL);    /* the bunker plate's edge and rivets */
     coral_chord_label(ti, m);                                   /* "" when nothing sounds */
     coral_txt(b, m[0] ? m : "-", sizeof b);
     coral_halo(12, 6, &AF_M, b, m[0] ? T_TEXT : T_DIM);
@@ -2374,6 +2338,8 @@ static void graph_coral_home(const track_t *t)
     for (i = 0; i < nb; i++) {                                  /* the chord buttons */
         int32_t x = 11 + (int32_t)i * 20;
         uint32_t on = (coral[ti].out.buttons >> i) & 1u;
+        if (deaf_is_off(&cfg, (int)i))                          /* HOLD: lit while its key is down and while it holds */
+            on |= coral[ti].out.hold || ((coral[ti].held >> i) & 1u);
         deaf_form_label(deaf_button_form(&cfg, (int)i), d);
         coral_txt(b, deaf_is_off(&cfg, (int)i) ? "HLD" : d, 5);
         if (coral_ed_f && coral_sel() == (cfg.algo == DEAF_ALG_TOP || cfg.algo == DEAF_ALG_TOP_LOCK ? i : DEAF_TOP_NBTN + i))
@@ -2400,7 +2366,7 @@ static void graph_coral_home(const track_t *t)
 static uint32_t coral_home_sig(const track_t *t)               /* what graph_coral_home shows */
 {
     uint32_t ti = trk_index(t), h = 2166136261u, i;
-    h = (h ^ ui.frame / 2u ^ chord_cfg_c ^ (uint32_t)coral_ed_f << 8 ^ (uint32_t)coral_btn_sel << 9 ^ (uint32_t)(coral_ed_f ? coral_sel() : 0u) << 12) * 16777619u;
+    h = (h ^ ui.frame / 2u ^ (uint32_t)coral[ti].out.hold << 20 ^ (uint32_t)coral[ti].held << 3 ^ chord_cfg_c ^ (uint32_t)coral_ed_f << 8 ^ (uint32_t)coral_btn_sel << 9 ^ (uint32_t)(coral_ed_f ? coral_sel() : 0u) << 12) * 16777619u;
     for (i = 0; i < 18u; i++)
         h = (h ^ chord_form_c[i]) * 16777619u;
     h = (h ^ (uint32_t)(t->p[P_ROOT] + 64 * t->p[P_SCALE])) * 16777619u;

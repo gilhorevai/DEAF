@@ -66,11 +66,23 @@ int main(void)
         trk[0].p[P_CHRD] = CH_CORAL; ui.force = 1;
         for (f = 0; f < 3u; f++) { fm1_ms += 15u; ui_draw(); }
         keys(1u << key_of_button(1) | 1u << key_of_lower(7));
-        for (f = 0; f < 90u; f++) { fm1_ms += 33u; ui.force = 1; ui_draw(); }   /* the flower grows */
-        { const char *pp = getenv("CORAL_PPM"); if (pp) { FILE *o = fopen(pp, "wb"); uint32_t q; fprintf(o, "P6 240 240 255\n");
-              for (q = 0; q < 240u * 240u; q++) { uint16_t v = (uint16_t)((host_screen[q] >> 8) | (host_screen[q] << 8)); fputc((v >> 11) * 255 / 31, o); fputc(((v >> 5) & 63) * 255 / 63, o); fputc((v & 31) * 255 / 31, o); } fclose(o); } }
-        {   uint32_t q, plant = 0; for (q = 0; q < DFW * DFH; q++) plant += dfl_px[q] >= DFL_RAMP0 && dfl_px[q] < DFL_L0;
-            bad += check("CORAL HOME: CoralFlower's flower has grown from the chord (plant pixels in the scene)", plant > 60u); }
+        {   static uint16_t a0[240u * 240u]; uint32_t q, df = 0, hd = 0;
+            keys(0); for (f = 0; f < 4u; f++) { fm1_ms += 900u; ui.force = 1; ui_draw(); }
+            memcpy(a0, host_screen, sizeof a0);
+            keys(1u << key_of_button(1) | 1u << key_of_lower(7));
+            for (f = 0; f < 3u; f++) { fm1_ms += 100u; ui.force = 1; ui_draw(); }
+            for (q = 76u * 240u; q < 130u * 240u; q++) df += host_screen[q] != a0[q];
+            bad += check("CORAL HOME: the bunker zombies react to a chord (the scene changes)", df > 40u);
+            keys(0); for (f = 0; f < 4u; f++) { fm1_ms += 900u; ui.force = 1; ui_draw(); }
+            memcpy(a0, host_screen, sizeof a0);
+            keys(1u << key_of_button(1) | 1u << key_of_lower(7)); fm1_ms += 150u; ui.force = 1; ui_draw();
+            { const char *pp = getenv("CORAL_PPM"); if (pp) { FILE *o = fopen(pp, "wb"); uint32_t q; fprintf(o, "P6 240 240 255\n"); for (q = 0; q < 240u * 240u; q++) { uint16_t v = (uint16_t)((host_screen[q] >> 8) | (host_screen[q] << 8)); fputc((v >> 11) * 255 / 31, o); fputc(((v >> 5) & 63) * 255 / 63, o); fputc((v & 31) * 255 / 31, o); } fclose(o); } }
+            keys(0); fm1_ms += 900u; ui.force = 1; ui_draw(); memcpy(a0, host_screen, sizeof a0);
+            keys(1u << key_of_button(10));           /* the HOLD key goes down: its pill lights while it is pressed */
+            ui.force = 1; ui_draw();
+            for (q = 0; q < 240u * 240u; q++) hd += host_screen[q] != a0[q];
+            bad += check("CORAL HOME: the HOLD button shows on screen while it is pressed", hd > 20u);
+            keys(0); }
         keys(0);
         ok = coral_algo_i() == 0u && coral_qnt_ui() == 1u;
         bad += check("CORAL HOME: defaults are Top + Lock, Quantize Basic", ok);

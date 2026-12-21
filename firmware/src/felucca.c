@@ -106,8 +106,6 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 #include "song_chain.c"
 #include "deaf_theory.c"         /* DEAF chord core (CoralFlower's engine, docs/DEAF-CHORDS.md): track CHRD = CORAL, seq.c coral_key */
 #include "deaf_chord.c"
-#include "dflora/dflora_canvas.c"    /* DEAF: CoralFlower's flower (the CORAL HOME scene), docs/DEAF-CHORDS.md */
-#include "dflora/dflora.c"
 #include "deaf_strum.c"
 #include "deaf_bass.c"
 #include "deaf_chordstep.c"
