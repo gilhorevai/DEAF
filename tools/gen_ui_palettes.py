@@ -12,8 +12,8 @@ the rest with fixed blends at palette_set() time (src/gfx.c, the same integer ma
   BG   = color1                 TEXT = color3          THEME = color2
   ACCENT = secondary            REC  = primary         INK = color1 (text on a selection or THEME fill)
   SURF = mix(color1, color2, 12 %)  dialogs, menu rows, mixer strips
-  MID  = mix(BG, TEXT, 70 %)    labels, units, secondary text
-  DIM  = mix(BG, TEXT, 42 %)    inactive, empty steps, disabled
+  MID  = mix(BG, TEXT, 75 %)    labels, units, secondary text
+  DIM  = mix(BG, TEXT, 60 %)    inactive, empty steps, disabled (DEAF: also dim text, >= 4.5:1: DEAF_CHECKS)
   LINE = mix(BG, TEXT, 18 %)    1 px dividers, the faint gauge track
   SEL  = mix(BG, THEME, 80 %)   selection fill and gauge fill (the "mid" of the theme)
   TINT = mix(BG, THEME, 12 %)   a faint area (the selected drum lane)
@@ -78,7 +78,7 @@ PAL_TAG = 64                       # stored id = PAL_TAG + index; below 20: an o
 OK_DARK, OK_LIGHT = (84, 214, 120), (20, 140, 60)   # 1.8: the battery on USB power (src/gfx.c T_OK), by BG
 REC_DARK, REC_LIGHT = RED, RED_LIGHT        # (CUSTOM migrated from the five of 1.6 and before: its primary)
 QR_LIGHT, QR_DARK, CRASH_BG, CRASH_INK = (255, 255, 255), (0, 0, 0), (160, 0, 0), (255, 255, 255)
-PCT = {"MID": 70, "DIM": 42, "LINE": 18, "SEL": 80, "TINT": 12, "KEY": 78, "SURF": 12}
+PCT = {"MID": 75, "DIM": 60, "LINE": 18, "SEL": 80, "TINT": 12, "KEY": 78, "SURF": 12}
 RAISE_PCT = 12                     # SURF -> TEXT
 
 
@@ -164,6 +164,20 @@ CHECKS = [("text", "bg", 12.0, "body text"), ("text", "surf", 9.0, "body text on
           ("ink", "accent", 4.5, "text on the ARM badge")]
 
 
+# DEAF's three palettes: every text / background pair of the BUNKER HUD must reach WCAG 4.5:1 (H-01). The HUD tones
+# are those of firmware/src/hud.c hud_tones() (HEADER = a title plate, SEG_OFF = an unlit segment / tag well)
+DEAF_PALETTES = ("BUNKER", "NIGHTSCOPE", "DUSTBOWL")
+DEAF_CHECKS = [("text", "bg"), ("text", "surf"), ("text", "header"), ("mid", "bg"), ("mid", "surf"), ("mid", "header"),
+               ("mid", "seg_off"), ("dim", "bg"), ("dim", "surf"), ("theme", "bg"), ("theme", "surf"),
+               ("theme", "header"), ("accent", "bg"), ("accent", "surf"), ("rec", "bg"), ("ink", "theme"),
+               ("ink", "accent"), ("ink", "key"), ("text", "seg_off")]
+DEAF_MIN = 4.5
+
+
+def deaf_tones(d):
+    return dict(d, header=mix(d["surf"], d["accent"], 14), seg_off=mix(d["bg"], d["text"], 16))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out", nargs="?")
@@ -189,6 +203,13 @@ def main():
             c = contrast(d[f], d[b])
             if c < lim:
                 fails.append(f"{name}: {f}/{b} {c:.2f} < {lim} ({why})")
+    for name, d in rows:
+        if name in DEAF_PALETTES:
+            t = deaf_tones(d)
+            for f, b in DEAF_CHECKS:
+                c = contrast(t[f], t[b])
+                if c < DEAF_MIN:
+                    fails.append(f"{name}: {f}/{b} {c:.2f} < {DEAF_MIN} (DEAF text pair)")
     if a.report:
         print(f"{'palette':10s} " + " ".join(f"{f}/{b}".ljust(12) for f, b, _, _ in CHECKS))
         for name, d in rows:

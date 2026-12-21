@@ -12,6 +12,7 @@ Writes splash, beat_grid, chop_list, chord_radar, mixer (.png and @2x.png) in BU
 and the chord radar in BUNKER, NIGHTSCOPE, DUSTBOWL) and fonts.png (the three faces). Needs Pillow.
 """
 import math
+import re
 import sys
 from pathlib import Path
 
@@ -38,15 +39,38 @@ class Face:
         self.meta, self.g = df.face_glyphs(name)
         self.name = name
 
-    def glyph(self, ch):
-        if "a" <= ch <= "z":
+    def glyph(self, ch):                 # gfx.c glyph(): the face, else the capital, else the base letter, else "?"
+        if ch not in self.g and "a" <= ch <= "z":
             ch = ch.upper()
+        if ch not in self.g and "\xc0" <= ch <= "\xff" and LATIN1_BASE[ord(ch) - 0xC0] not in "*/":
+            b = LATIN1_BASE[ord(ch) - 0xC0]
+            ch = b if b in self.g else b.upper()
         if ch in self.g:
             return self.g[ch]
         return self.g.get("?", self.g[" "])
 
     def width(self, s):
         return sum(self.glyph(c)[2] for c in s) - (1 if s else 0)
+
+
+LATIN1_BASE = "AAAAAAACEEEEIIIIDNOOOOO*OUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty"      # gfx.c LATIN1_BASE
+HUD_DB_MIN = -60                                                                 # hud.h
+
+
+def firmware_version():
+    """FELUCCA_VERSION of firmware/src/felucca.c (the splash shows the real one)"""
+    src = (Path(__file__).resolve().parents[1] / "firmware" / "src" / "felucca.c").read_text(encoding="utf-8", errors="replace")
+    m = re.search(r'#define\s+FELUCCA_VERSION\s+"([^"]+)"', src)
+    return m.group(1) if m else "v?"
+
+
+def db_lit(db, n):
+    """hud.c hud_db_lit"""
+    if db >= 0:
+        return n
+    if db <= HUD_DB_MIN:
+        return 0
+    return (db - HUD_DB_MIN) * n // -HUD_DB_MIN
 
 
 FS, FM, FL = Face("S"), Face("M"), Face("L")
@@ -163,6 +187,19 @@ class Canvas:
                 if i < lit and seg > 2:
                     self.rect(sx + seg - 1, y, 1, h, sh)
 
+    def gauge_db(self, x, y, w, h, n, db, vert=False, hot=False):
+        lit = db_lit(db, n)
+        self.gauge(x, y, w, h, n, lit, vert=vert, peak=lit >= n, hot=hot)
+
+    def playhead(self, x, y, w, h, fill=False):
+        t = self.t
+        if fill:
+            self.rect(x + 1, y + 1, w - 2, h - 2, t["accent"])
+            self.rect(x + 3, y + h // 2 - 1, w - 6, 1, mix(t["accent"], t["bg"], 30))
+        self.rect(x, y - 4, w, 2, t["accent"])
+        for i in range(2):
+            self.rect(x + w // 2 - 2 + i, y - 2 + i, 5 - 2 * i, 1, t["accent"])
+
     def scanlines(self, x, y, w, h, pct):
         for j in range(y + (y & 1), y + h, 2):
             for i in range(x, x + w):
@@ -236,24 +273,24 @@ def splash(pal="BUNKER"):
     c.brackets(6, 6, 228, 228, 14, c.h["edge_lt"])
     c.logo((240 - dl.W) // 2, 46, t["theme"], mix(t["bg"], t["theme"], 30))
     c.text_c(120, 102, FS, "BEAT + CHORD FIRMWARE", t["text"])
-    c.text_c(120, 116, FS, "V1.0  FM-1", t["mid"])
-    c.text_c(120, 140, FS, "BASED ON FELUCCA", t["mid"])
-    c.text_c(120, 152, FS, "PIGEON \xb7 CORALFLOWER", t["mid"])
-    c.text(22, 180, FS, "BOOT SEQUENCE\x85", t["accent"])
-    c.text_r(218, 180, FS, "68%", t["accent"])
+    c.text_c(120, 116, FS, f"{firmware_version()}  FM-1", t["mid"])
+    c.text_c(120, 136, FS, "BASED ON FELUCCA \xb7 PIGEON", t["mid"])
+    c.text_c(120, 148, FS, "CORALFLOWER \xb7 CHORALROOT", t["mid"])
+    c.text_c(120, 160, FS, "GPL-3.0 \xb7 SEE CREDITS", t["dim"])
+    c.text(22, 180, FS, "STARTING\x85", t["accent"])
     c.panel(20, 196, 200, 14, inset=True)
-    c.hazard(22, 198, 132, 10, t["theme"], t["bg"])
+    c.hazard(22, 198, 196, 10, t["theme"], t["bg"], phase=2)      # a fixed running band, no percent
     return c
 
 
-def beat_grid(pal="BUNKER"):
+def beat_grid(pal="BUNKER", sel_step=5, play=10):
     c = Canvas(pal)
     t = c.t
     header(c, "PT1 S1")
     title_plate(c, 30, "BEAT \xb7 PATTERN A", "16/64")
     lanes = ["KICK", "SNARE", "HAT", "CLAP"]
     pat = {0: "1000001000101000", 1: "0000100000001000", 2: "1010101110101011", 3: "0000000000001001"}
-    sel, play = 0, 5
+    sel = 0
     for i, n in enumerate(lanes):                                   # the lane tabs
         x = 4 + i * 58
         on = i == sel
@@ -270,8 +307,16 @@ def beat_grid(pal="BUNKER"):
         else:
             c.panel(x, y, 24, 28, inset=True)
             c.text_c(x + 12, y + 8 - 2, FS, f"{k + 1:02d}", t["dim"])
-        if k == play:
-            c.brackets(x - 2, y - 2, 28, 32, 6, t["accent"])
+        if k == play:                                               # the playhead: bar + arrow, the face lit in ACCENT
+            c.playhead(x, y, 24, 28, fill=p[k] == "1")
+            if p[k] == "1":
+                c.text_c(x + 12, y + 8 - 2, FS, f"{k + 1:02d}", t["ink"])
+            else:
+                c.text_c(x + 12, y + 8 - 2, FS, f"{k + 1:02d}", t["accent"])
+        if k == sel_step:                                           # the edit cursor: TEXT brackets, never the playhead
+            c.brackets(x - 2, y - 2, 28, 32, 6, t["text"])
+    c.text(8, 133, FS, "PLAY", t["accent"]); c.rect(8 + FS.width("PLAY") + 4, 140, 8, 2, t["accent"])
+    c.text(50, 133, FS, "EDIT", t["text"]); c.brackets(50 + FS.width("EDIT") + 4, 138, 6, 6, 2, t["text"])
     for k in range(4):                                              # the page lamps
         c.rect(96 + k * 12, 138, 8, 4, t["accent"] if k == 0 else c.h["seg_off"])
     for i, (lab, val, lit) in enumerate([("VEL", "112", 8), ("PITCH", "+2", 6), ("CHOKE", "HAT", 3), ("SWING", "58%", 5)]):
@@ -342,7 +387,7 @@ def chord_radar(pal="BUNKER"):
     t = c.t
     header(c, "PT4 CHRD")
     c.panel(4, 30, 232, 154, inset=True)
-    c.text(10, 32 - 12 + 2, FL, "C-7", t["accent"])                 # COUNTER-16 (- = minor)
+    c.text(10, 32 - 12 + 2, FL, "Cm7", t["accent"])                 # COUNTER-16 (- = minor)
     c.text_r(230, 34, FS, "KEY C  MINOR", t["mid"])
     c.text_r(230, 46, FS, "VOICE 3 \xb7 INV 1", t["dim"])
     cx, cy, R = 148, 120, 50
@@ -391,34 +436,46 @@ def chord_radar(pal="BUNKER"):
 
 
 def mixer(pal="BUNKER"):
+    """levels in dB: the bar height is hud_db_lit (10 segments over -60..0 dB, 6 dB each), the scale at the left
+    names the dB of every second segment, the number under each strip is the level, the state is a word"""
     c = Canvas(pal)
     t = c.t
     header(c, "MIXER")
-    title_plate(c, 30, "FUEL \xb7 LEVELS", "MASTER -3")
-    chans = [("KCK", 9, 0), ("SNR", 7, 0), ("HAT", 5, 0), ("PRC", 6, 1), ("CH1", 8, 0), ("CH2", 4, 0),
-             ("CHD", 10, 2), ("BAS", 7, 0)]
-    for i, (n, lv, st) in enumerate(chans):
-        x = 4 + i * 29
-        c.panel(x, 50, 28, 170, rivets=True)
-        c.panel(x + 5, 60, 18, 116, inset=True)
-        c.gauge(x + 7, 62, 14, 112, 10, lv, vert=True, peak=lv >= 10)
-        c.text_c(x + 14, 180 - 2, FS, n, t["text"])
-        if st == 1:                                                 # muted
-            c.hazard(x + 3, 190, 22, 12, t["rec"], t["bg"])
-            c.rect(x + 4, 192, 20, 8, t["bg"])
-            c.text_c(x + 14, 187, FS, "MUT", t["rec"])
-        else:
-            c.text_c(x + 14, 187, FS, f"{lv * 10 - 100:+d}" if lv < 10 else "CLP", t["theme"] if lv < 10 else t["rec"])
-        if st == 2:                                                 # solo
-            c.brackets(x - 1, 49, 30, 172, 8, t["accent"])
-        c.rect(x + 9, 207, 10, 6, c.h["edge_lt"] if i != 3 else c.h["seg_off"])
+    title_plate(c, 30, "LEVELS \xb7 dB", "MASTER -3 dB")
+    chans = [("KCK", -6, ""), ("SNR", -12, ""), ("HAT", -24, ""), ("PRC", -18, "MUTE"), ("CH1", -9, ""),
+             ("CH2", -48, ""), ("CHD", -3, "SOLO"), ("BAS", 0, "CLIP")]
+    gx, gy, gh, n = 0, 62, 112, 10
+    pitch = (gh + 1) // n
+    for db in (0, -12, -24, -36, -48, -60):                         # the scale: the top of the segment for that level
+        k = (db - HUD_DB_MIN) * n // 60 - 1
+        yy = gy + gh - (k + 1) * pitch + 1 if db > HUD_DB_MIN else gy + gh - 4
+        c.text_r(19, yy - 8, FS, "0dB" if db == 0 else str(db), t["mid"])
+    for i, (nm, db, st) in enumerate(chans):
+        x = 22 + i * 27
+        c.panel(x, 50, 26, 170, rivets=True)
+        c.panel(x + 4, 60, 18, 116, inset=True)
+        muted = st == "MUTE"
+        c.gauge_db(x + 6, gy, 14, gh, n, HUD_DB_MIN if muted else db, vert=True)
+        c.text_c(x + 13, 178, FS, nm, t["text"])
+        c.text_c(x + 13, 187, FS, f"{db}", t["dim"] if muted else t["theme"] if db < 0 else t["rec"])
+        if st == "MUTE":
+            c.hazard(x + 2, 199, 22, 12, t["rec"], t["bg"])
+            c.rect(x + 3, 200, 20, 10, t["bg"])
+            c.text_c(x + 13, 196, FS, "MUTE", t["rec"])
+        elif st == "CLIP":
+            c.rect(x + 2, 199, 22, 12, t["rec"])
+            c.text_c(x + 13, 196, FS, "CLIP", t["ink"])
+        elif st == "SOLO":
+            c.rect(x + 2, 199, 22, 12, t["accent"])
+            c.text_c(x + 13, 196, FS, "SOLO", t["ink"])
+            c.brackets(x - 1, 49, 28, 172, 8, t["accent"])
     footer(c, [("SHIFT", "SOLO"), ("REC", "MUTE")])
     return c
 
 
 def fonts_sheet(pal="BUNKER"):
     t = gp.derive(next(p for p in gp.PALETTES if p[0] == pal))[1]
-    W, H = 360, 210
+    W, H = 360, 330
     im = Image.new("RGB", (W, H), rgb(t["bg"]))
     px = im.load()
 
@@ -440,6 +497,12 @@ def fonts_sheet(pal="BUNKER"):
     draw(6, 110, FL, "0123456789+-./:%#", t["theme"])
     draw(6, 142, FL, "ABCDEFGHIJKLMNOPQRS", t["accent"])
     draw(6, 174, FL, "TUVWXY C-7 092", t["text"])
+    draw(6, 196, FS, "LOWERCASE: abcdefghijklmnopqrstuvwxyz  Cm7 CM7 Bb B\xe9 \xc7a \u4e2d", t["text"])
+    draw(6, 210, FM, "Cm7 CM7 Bb Cafe_Kick", t["theme"])
+    draw(6, 232, FL, "Cm7 Bb", t["accent"])
+    draw(6, 272, FM, "NM0O17 nm0o17", t["text"])
+    draw(170, 272, FL, "NM0O17", t["text"])
+    draw(6, 312, FS, "COUNTER-16: digits, BPM, chord roots only; words in STENCIL-7", t["mid"])
     return im
 
 
@@ -451,6 +514,8 @@ def main():
     for name, fn in screens.items():
         fn("BUNKER").save(out / f"{name}.png")
         print(out / f"{name}.png")
+    beat_grid("BUNKER", sel_step=10, play=10).save(out / "beat_grid_same.png")      # cursor and playhead on one step
+    print(out / "beat_grid_same.png")
     sheet = Image.new("RGB", (3 * 248 + 8, 2 * 248 + 8), (40, 40, 40))
     for i, pal in enumerate(("BUNKER", "NIGHTSCOPE", "DUSTBOWL")):
         for j, fn in enumerate((beat_grid, chord_radar)):

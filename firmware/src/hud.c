@@ -137,6 +137,39 @@ static int32_t hud_gauge(int32_t x, int32_t y, int32_t w, int32_t h, int32_t n, 
     return pitch;
 }
 
+/* segments lit for a level in whole dB: n segments span HUD_DB_MIN..0 dB, the bar height is proportional to the
+ * number shown (floor: -6 dB of 10 segments over -60 lights 9; 0 dB lights all n). Level below the floor: 0 */
+static int32_t hud_db_lit(int32_t db, int32_t n)
+{
+    if (db >= 0)
+        return n;
+    if (db <= HUD_DB_MIN)
+        return 0;
+    return (db - HUD_DB_MIN) * n / -HUD_DB_MIN;
+}
+
+/* a level meter in dB: hud_gauge with the bar from hud_db_lit; the top segment (>= 0 dB, a clip) in REC (HUD_PEAK) */
+static int32_t hud_gauge_db(int32_t x, int32_t y, int32_t w, int32_t h, int32_t n, int32_t db, uint32_t flags)
+{
+    int32_t lit = hud_db_lit(db, n);
+    return hud_gauge(x, y, w, h, n, lit, lit >= n ? flags | HUD_PEAK : flags);
+}
+
+/* the sequencer playhead on a step cell (x, y, w, h): a 2 px ACCENT bar 3 px above the cell with a 3-row arrow under
+ * it, and, with HUD_PLAY_FILL, the cell's face filled in ACCENT (the playing step is lit). The edit cursor is a
+ * different mark (hud_brackets, in TEXT), so cursor, playhead and active steps never look alike. */
+static void hud_playhead(int32_t x, int32_t y, int32_t w, int32_t h, uint32_t flags)
+{
+    int32_t cx = x + w / 2, i;
+    if (flags & HUD_PLAY_FILL) {
+        cv_rect(x + 1, y + 1, w - 2, h - 2, ux.accent);
+        cv_rect(x + 3, y + h / 2 - 1, w - 6, 1, ux_mix(ux.accent, ux.bg, 30));
+    }
+    cv_rect(x, y - 4, w, 2, ux.accent);
+    for (i = 0; i < 2; i++)
+        cv_rect(cx - 2 + i, y - 2 + i, 5 - 2 * i, 1, ux.accent);
+}
+
 /* CRT scanlines: every second row of (x, y, w, h) moved `pct` % toward BG. Static areas only (drawn once) */
 static void hud_scanlines(int32_t x, int32_t y, int32_t w, int32_t h, int32_t pct)
 {

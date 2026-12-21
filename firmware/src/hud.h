@@ -19,6 +19,12 @@
 #define HUD_PEAK    2u          /* the last lit segment in REC (a peak / clip) */
 #define HUD_HOT     4u          /* lit segments in ACCENT (the one active thing), else THEME */
 
+/* hud_playhead flags */
+#define HUD_PLAY_FILL 1u       /* the playing step is lit: its face in ACCENT */
+
+/* hud_gauge_db: the meter floor, in whole dB (hud_db_lit: n segments span HUD_DB_MIN..0) */
+#define HUD_DB_MIN (-60)
+
 /* the extra tones of the BUNKER HUD, derived from the palette's tokens at hud_tones() (cached per ux.gen) */
 typedef struct {
     uint16_t plate;             /* panel fill (SURF) */

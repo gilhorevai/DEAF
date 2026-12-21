@@ -11,7 +11,8 @@ gen_aa_font.py emits it), so they replace AF_S / AF_M / AF_L with no renderer ch
 kerning, alpha 0 or 15 (COUNTER-16 adds a second tone, SHADE, the lower edge of every stroke).
 
   AF_S  STENCIL-7   5 x 7 stencil-cut capitals in the line box of the old S (h 15, baseline 12), advance 6.
-                    ASCII 32..95 plus ` { | } ~ and the extras; lowercase folds to capitals (gfx.c fold()).
+                    ASCII 32..122 (capitals, and lowercase drawn small-caps style: x-height 5, so Cm7 differs from CM7) plus { | } ~ and the extras.
+                    Anything missing (accents...) falls back in gfx.c glyph(): the base letter, else '?'.
                     Stored 2 px per byte, as S was (labels draw at full speed).
   AF_M  STENCIL-7 HEAVY  the same drawings made 7 x 10 (outer columns and the top / middle / bottom rows doubled:
                     2 px strokes), line box of the old M (h 19, baseline 15), advance 8. Huffman-coded.
@@ -107,10 +108,42 @@ S7 = {
     "\xb7": [".", ".", ".", "#", ".", ".", "."],                                # middle dot
     "\xa9": [".#.#.", "#...#", "#.#.#", "##..#", "#.#.#", "#...#", ".#.#."],   # (c)
 }
+
+# lowercase: small-caps style (x-height 5 rows 2..6, ascenders reach row 0, descenders g j p q y run 2 rows below
+# the baseline) so "Cm7" and "CM7" differ, with no stencil bridges. Original drawings.
+S7_LOW = {
+    "a": [".....", ".....", ".###.", "....#", ".####", "#...#", ".####"],
+    "b": ["#....", "#....", "#.##.", "##..#", "#...#", "##..#", "#.##."],
+    "c": [".....", ".....", ".###.", "#...#", "#....", "#...#", ".###."],
+    "d": ["....#", "....#", ".##.#", "#..##", "#...#", "#..##", ".##.#"],
+    "e": [".....", ".....", ".###.", "#...#", "#####", "#....", ".###."],
+    "f": ["..##.", ".#...", "####.", ".#...", ".#...", ".#...", ".#..."],
+    "g": [".....", ".....", ".####", "#...#", "#...#", ".####", "....#", "....#", ".###."],
+    "h": ["#....", "#....", "#.##.", "##..#", "#...#", "#...#", "#...#"],
+    "i": ["#", ".", "#", "#", "#", "#", "#"],
+    "j": ["..#", "...", "..#", "..#", "..#", "..#", "..#", "#.#", ".#."],
+    "k": ["#....", "#....", "#..#.", "#.#..", "##...", "#.#..", "#..#."],
+    "l": ["#.", "#.", "#.", "#.", "#.", "#.", ".#"],
+    "m": [".....", ".....", "####.", "#.#.#", "#.#.#", "#.#.#", "#.#.#"],
+    "n": [".....", ".....", "#.##.", "##..#", "#...#", "#...#", "#...#"],
+    "o": [".....", ".....", ".###.", "#...#", "#...#", "#...#", ".###."],
+    "p": [".....", ".....", "#.##.", "##..#", "#...#", "##..#", "#.##.", "#....", "#...."],
+    "q": [".....", ".....", ".##.#", "#..##", "#...#", "#..##", ".##.#", "....#", "....#"],
+    "r": [".....", ".....", "#.##.", "##..#", "#....", "#....", "#...."],
+    "s": [".....", ".....", ".####", "#....", ".###.", "....#", "####."],
+    "t": [".#...", ".#...", "####.", ".#...", ".#...", ".#..#", "..##."],
+    "u": [".....", ".....", "#...#", "#...#", "#...#", "#..##", ".##.#"],
+    "v": [".....", ".....", "#...#", "#...#", ".#.#.", ".#.#.", "..#.."],
+    "w": [".....", ".....", "#...#", "#.#.#", "#.#.#", "#.#.#", ".#.#."],
+    "x": [".....", ".....", "#...#", ".#.#.", "..#..", ".#.#.", "#...#"],
+    "y": [".....", ".....", "#...#", "#...#", "#...#", ".####", "....#", "....#", ".###."],
+    "z": [".....", ".....", "#####", "...#.", "..#..", ".#...", "#####"],
+}
+S7.update(S7_LOW)
 UMLAUT = {"\xc4": "A", "\xd6": "O", "\xdc": "U", "\xe4": "A", "\xf6": "O", "\xfc": "U"}   # dots over (2 rows up)
-S_EXTRA = "`{|}~" + "\xa9\xb0\xb7\xc4\xd6\xdc\xe4\xf6\xfc\x85"
+S_EXTRA = "{|}~" + "\xa9\xb0\xb7\xc4\xd6\xdc\xe4\xf6\xfc\x85"
 L_LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXY"            # gen_aa_font.py L_CHARS' letters
-L_EXTRA = "#+-./0123456789" + L_LETTERS + "%:"
+L_EXTRA = "#+-./0123456789" + L_LETTERS + "%:" + "bm"     # b, m: chord names (Cm7, Bb)
 
 
 def glyph_s7(ch):
@@ -140,6 +173,8 @@ def glyph_m(ch):
     body, head = rows[top:], rows[:top]
     cm = heavy_cols(len(rows[0]))
     out = ["".join(r[c] for c in cm) for r in head] + ["".join(body[r][c] for c in cm) for r in M_ROWS]
+    for r in body[CAP:]:                                  # descenders: 2 rows each (2 px strokes)
+        out += ["".join(r[c] for c in cm)] * 2
     return out, top
 
 
@@ -155,7 +190,10 @@ SEG = {   # segment -> [(row, x0, x1)] (inclusive)
     "g": [(7, 2, 7), (8, 2, 7)],
     "m": [(r, 4, 5) for r in list(range(3, 7)) + list(range(9, 13))],   # (+: the upright, broken at g)
 }
-DIGIT = {"0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc",
+L_HAND = {   # "m": an arch and three upright stems on the lower half
+    "m": ["." * 10] * 7 + ["#" * 10] * 2 + ["##..##..##"] * 7,
+}
+DIGIT = {"b": "fegcd", "0": "abcdef", "1": "bc", "2": "abged", "3": "abgcd", "4": "fgbc", "5": "afgcd", "6": "afgedc",
          "7": "abc", "8": "abcdefg", "9": "abcdfg", "-": "g", "+": "gm"}
 L_W, L_H = 10, 16
 L_ROWS = [0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 6]     # STENCIL-7's 7 rows -> 16
@@ -167,7 +205,9 @@ def blank(w, h):
 
 def glyph_l(ch):
     """-> rows of alpha values 0 / SHADE / 15, before the slant"""
-    if ch in DIGIT:
+    if ch in L_HAND:
+        g = [[15 if c == "#" else 0 for c in r] for r in L_HAND[ch]]
+    elif ch in DIGIT:
         g = blank(L_W, L_H)
         for s in DIGIT[ch]:
             for r, x0, x1 in SEG[s]:
@@ -211,22 +251,22 @@ def check(name, ch, rows, h=None):
     w = len(rows[0])
     assert all(len(r) == w for r in rows), f"{name} {ch!r}: ragged rows"
     if h is not None:
-        assert len(rows) == h, f"{name} {ch!r}: {len(rows)} rows, not {h}"
+        assert len(rows) >= h, f"{name} {ch!r}: {len(rows)} rows, not {h}"
 
 
 def face_glyphs(name):
     """-> (meta, {ch: (alpha rows, top_row_in_line, advance_px)})"""
     out = {}
     if name == "S":
-        meta = dict(h=15, asc=12, cap_y=12 - CAP, first=32, last=95, extras=S_EXTRA)
-        for code in list(range(32, 96)) + [ord(c) for c in S_EXTRA]:
+        meta = dict(h=15, asc=12, cap_y=12 - CAP, first=32, last=122, extras=S_EXTRA)
+        for code in list(range(32, 123)) + [ord(c) for c in S_EXTRA]:
             ch = chr(code)
             rows, top = glyph_s7(ch)
             check("S", ch, rows, CAP + top)
             out[ch] = (alpha_rows(rows), meta["cap_y"] - top, len(rows[0]) + 1)
     elif name == "M":
-        meta = dict(h=19, asc=15, cap_y=15 - 10, first=32, last=95, extras=S_EXTRA)
-        for code in list(range(32, 96)) + [ord(c) for c in S_EXTRA]:
+        meta = dict(h=19, asc=15, cap_y=15 - 10, first=32, last=122, extras=S_EXTRA)
+        for code in list(range(32, 123)) + [ord(c) for c in S_EXTRA]:
             ch = chr(code)
             rows, top = glyph_m(ch)
             check("M", ch, rows, 10 + top)
