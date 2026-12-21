@@ -173,6 +173,11 @@ def main():
                     help="placement: cv_text's (default) or the earlier rounded pen (to measure old tables)")
     a = ap.parse_args()
     RULE[0] = a.rule
+    if "#define DEAF_FONT 1" in Path(a.header).read_text():
+        # DEAF's pixel faces (tools/gen_deaf_fonts.py) are drawn on a grid, not taken from a TTF: no font to
+        # measure the gaps against (build with DEAF_FONT=0 to check the Inter Tight faces)
+        print("  DEAF pixel fonts (gen_deaf_fonts.py): no TTF reference, skipped")
+        return
     faces = parse(a.header)
     spec = {n: (font, px) for n, font, px, *_ in gf.preset("little-character")}
     bad = 0

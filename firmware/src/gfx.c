@@ -520,15 +520,23 @@ static int32_t glyph_at(const aafont_t *f, uint32_t ch)
     return -1;
 }
 
-/* the table entry of ch at phase 0 (its other phases follow it). Not in the face: the ellipsis as '.',
- * else '?', else the face's first glyph (L is sparse: its space) */
+/* Latin-1 letters 0xC0..0xFF -> their base letter (accents are not drawn: a face without them shows the base letter) */
+static const char LATIN1_BASE[65] = "AAAAAAACEEEEIIIIDNOOOOO*OUUUUYTsaaaaaaaceeeeiiiidnooooo/ouuuuyty";
+
+/* the table entry of ch at phase 0 (its other phases follow it). Not in the face: lowercase as its capital (L, and
+ * faces drawn with capitals only), an accented letter as its base letter, the ellipsis as '.', else '?', else the
+ * face's first glyph (L is sparse: its space) */
 static uint32_t glyph(const aafont_t *f, uint32_t ch)
 {
     int32_t k;
-    if (ch >= 'a' && ch <= 'z' && f->last < 'a')
-        ch -= 32u;                                   /* L has capitals only */
-    if ((k = glyph_at(f, ch)) < 0 && (ch != (uint8_t)ELLIPSIS || (k = glyph_at(f, '.')) < 0) &&
-        (k = glyph_at(f, '?')) < 0)
+    if ((k = glyph_at(f, ch)) < 0 && ch >= 'a' && ch <= 'z')
+        k = glyph_at(f, ch - 32u);
+    if (k < 0 && ch >= 0xC0u && ch <= 0xFFu && LATIN1_BASE[ch - 0xC0u] != '*' && LATIN1_BASE[ch - 0xC0u] != '/') {
+        uint32_t b = (uint8_t)LATIN1_BASE[ch - 0xC0u];
+        if ((k = glyph_at(f, b)) < 0 && b >= 'a' && b <= 'z')
+            k = glyph_at(f, b - 32u);
+    }
+    if (k < 0 && (ch != (uint8_t)ELLIPSIS || (k = glyph_at(f, '.')) < 0) && (k = glyph_at(f, '?')) < 0)
         k = 0;
     return (uint32_t)k << f->psh;
 }
@@ -548,7 +556,7 @@ static int32_t kern(const aafont_t *f, uint32_t a, uint32_t b)       /* 1/16 px 
     return 0;
 }
 
-static uint32_t fold(const aafont_t *f, uint32_t c) { return c >= 'a' && c <= 'z' && f->last < 'a' ? c - 32u : c; }
+static uint32_t fold(const aafont_t *f, uint32_t c) { return c >= 'a' && c <= 'z' && glyph_at(f, c) < 0 ? c - 32u : c; }
 
 static int32_t text_w(const aafont_t *f, const char *s)
 {

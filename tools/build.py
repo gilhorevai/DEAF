@@ -105,10 +105,15 @@ def generate():
     tools = SRC / "tools"
     subprocess.run([sys.executable,str(tools / "gen_words.py"),str(SRC / "firmware/words.tsv"),
                     str(SRC / "web/words"),str(GEN / "ann_words.h")],check=True)
-    cmds = [[tools / "gen_aa_font.py", GEN / "ui_fonts.h", "--preset", "little-character"],
+    # DEAF_FONT (default 1): the BUNKER HUD pixel faces (gen_deaf_fonts.py) as AF_S / AF_M / AF_L; 0: Inter Tight
+    font = ([tools / "gen_deaf_fonts.py", GEN / "ui_fonts.h"] if os.environ.get("DEAF_FONT", "1") != "0" else
+            [tools / "gen_aa_font.py", GEN / "ui_fonts.h", "--preset", "inter-tight"])
+    cmds = [font,
             [tools / "gen_aa_icons.py", GEN / "ui_icons.h"],
             [tools / "gen_aa_keycaps.py", GEN / "ui_keycaps.h"],
             [tools / "gen_ui_palettes.py", GEN / "ui_palettes.h"],
+            [tools / "gen_deaf_logo.py", GEN / "deaf_logo.h"],          # DEAF: the splash logo (firmware/src/hud.c)
+            [tools / "gen_deaf_fx.py", GEN / "deaf_fx.h"],              # DEAF: the RANGE FX sprites (firmware/src/hud_fx.c)
             [tools / "gen_tables.py", GEN / "felucca_tables.h"],
             [tools / "gen_fm6_patches.py", GEN / "felucca_fm6.h"],
             [tools / "gen_samples.py", GEN / "felucca_samples.h"],

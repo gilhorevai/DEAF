@@ -169,6 +169,8 @@ static void lcd_wake_now(void) {}
 static void lcd_init(void) {}
 
 #include "../../firmware/src/gfx.c"
+#include "../../firmware/src/hud.c"
+#include "../../firmware/src/hud_fx.c"
 #include "../../firmware/src/panel.c"
 #include "../../firmware/src/ui.c"
 #include "../../firmware/src/menu_items.c"
