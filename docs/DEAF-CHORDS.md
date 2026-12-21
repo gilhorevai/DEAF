@@ -188,3 +188,8 @@ editor: press a chord button's key, then KNOB 1-4 = TYPE / ADD / INV / BASS (sav
 [12][4..17]). PRESETS = the chord sound, SELECT = the bass sound (the bass note plays on track 2, or track 1 when the
 chords are on track 2), tempo = GLO + SELECT. OCT-/OCT+ move the chords. A recorded chord's bass note plays on the
 bass track too. The first start sets track 1 to CORAL with bass and applies BUNKER (chord_cfg_c bits 4 and 5).
+
+The scene behind the CORAL HOME is CoralFlower's own flower (firmware/src/dflora/, from CoralFlower's firmware/src/flora/,
+GPL-3.0-only; its plant anatomy follows PlantStudio by Paul D. Fernhout and Cynthia F. Kurtz, as CoralFlower's
+LICENSING.md says). A plant for the Top algorithms, a coral for the Side ones; the chord grows it, its notes light the
+branches, the sound's loudness opens it. 120 x 61 px doubled; 20 KB of the pool.
