@@ -103,6 +103,11 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 #include "gfx.c"
 #include "hud.c"                /* DEAF: the BUNKER HUD chrome (panels, rivets, hazard, gauges, logo) */
 #include "hud_fx.c"             /* DEAF: the RANGE FX (event ring, effect pool, dirty-rect drawing; not wired yet) */
+#include "deaf_theory.c"         /* DEAF chord core (docs/DEAF-CHORDS.md): pure logic, not called by the sequencer yet */
+#include "deaf_chord.c"
+#include "deaf_strum.c"
+#include "deaf_bass.c"
+#include "deaf_chordstep.c"
 
 /* ----------------------------------------------------------- sound --- */
 #include "core.h"
