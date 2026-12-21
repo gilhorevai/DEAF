@@ -10,7 +10,8 @@
  *       bits 0..3  bass pitch class + 1 (0: no auto-bass)            DEAF_CS_BASS
  *       bits 4..5  strum: DEAF_STRUM_OFF / UP / DOWN (3 reserved)    DEAF_CS_STRUM
  *       bit 6      follow key: re-voice when KEY / SCALE change      DEAF_CS_FOLLOW
- *       bit 7      reserved (0)
+ *       bit 7      shell voicing: the step was built as a shell (DEAF_CS_SHELL). Informative only: the notes
+ *                  carry the voicing, so a 0 here (every older step) decodes exactly as before
  * deaf_chord_step_t mirrors those three fields so this stays testable without core.h; the wiring copies them.
  * Integer only, no libc: safe in the audio ISR.
  */
@@ -27,7 +28,7 @@
 #define DEAF_CS_STRUM_SH 4
 #define DEAF_CS_STRUM (3u << DEAF_CS_STRUM_SH)
 #define DEAF_CS_FOLLOW 0x40u
-#define DEAF_CS_RESERVED 0x80u
+#define DEAF_CS_SHELL 0x80u
 
 typedef struct {
     uint8_t note[DEAF_CS_NOTES];   /* = step_t.note */
@@ -77,7 +78,21 @@ typedef struct {
     int8_t octave;     /* MIDI octave of the tonic: 4 puts the tonic in C4..B4 (C4 = 60) */
     uint8_t reg_hi;    /* the highest note of the voicing: the whole chord drops an octave while it is above this.
                         * 0: DEAF_CS_REG_HI (C5 = 84, a keys register C3..C5); 127: no fold */
+    uint8_t shell;     /* 0: the normal voicing (inv); else DEAF_SH_A / B / AUTO, | DEAF_SH_ROOTLESS. Any other value = 0 */
 } deaf_chord_spec_t;
+/* shell voicings: 3 notes (inv is ignored), a guide-tone voicing.
+ *   A: root, 3rd, 7th         B: root, 7th, 3rd (an octave up)
+ * No 7th in the chord: the colour tone takes its place, the first the chord has of 6th, 9th, then the 5th (b5 / #5
+ * for dim / aug). A sus chord's sus tone stands for the 3rd; power chords give root + 5th (2 notes).
+ * ROOTLESS (for the auto-bass playing the root): 3rd, 7th, plus the 9th (on a chord with a 3rd; for a triad the 5th
+ * takes the 7th's place and the 9th follows), or the 5th when the chord has no 3rd (sus). Always within the keys
+ * register: the lowest note >= DEAF_CS_SHELL_LO (C3 = 48), the top <= reg_hi where that leaves the bottom in range.
+ * AUTO: A or B, whichever moves fewer semitones from prev (the previous chord's notes, the caller's); no prev: A. */
+#define DEAF_SH_A 1
+#define DEAF_SH_B 2
+#define DEAF_SH_AUTO 3
+#define DEAF_SH_ROOTLESS 4
+#define DEAF_CS_SHELL_LO 48
 #define DEAF_CS_REG_HI 84
 
 /* the form (type and added degrees) of a chord type; DIA / DIA7 have none of their own (*dia = 3 / 4 tones) */

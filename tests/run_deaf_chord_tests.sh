@@ -21,7 +21,8 @@ suite() {   # suite <flags> <tag>
              "chord:$S/deaf_chord.c $S/deaf_theory.c" \
              "strum:$S/deaf_strum.c" \
              "bass:$S/deaf_bass.c $S/deaf_chord.c $S/deaf_theory.c" \
-             "chordstep:$S/deaf_chordstep.c $S/deaf_chord.c $S/deaf_theory.c"; do
+             "chordstep:$S/deaf_chordstep.c $S/deaf_chord.c $S/deaf_theory.c" \
+             "shell:$S/deaf_chordstep.c $S/deaf_chord.c $S/deaf_theory.c"; do
         name=${t%%:*}
         srcs=${t#*:}
         bin="$OUT/deaf_${name}_test$2$EXE"

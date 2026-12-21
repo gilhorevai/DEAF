@@ -55,7 +55,7 @@ A step on track 4 reuses Felucca's `step_t`. `deaf_chord_step_t` mirrors the thr
 
   The root is never dropped. A pitch class that appears twice in an octave is collapsed before the cut.
 - **`acc`:** bits 0â€“3 hold the bass pitch class + 1 (0 means no bass). Bits 4â€“5 hold the strum (0 off, 1 up, 2 down).
-  Bit 6 is the follow-key flag. Bit 7 is reserved. An all-zero `acc` decodes as no bass, no strum and no follow, so old
+  Bit 6 is the follow-key flag. Bit 7 marks a shell voicing (label only). An all-zero `acc` decodes as no bass, no strum and no follow, so old
   projects with an empty track 4 are unchanged. Use `deaf_cs_acc`, `deaf_cs_bass_pc`, `deaf_cs_strum` and
   `deaf_cs_follow` to pack and read it.
 - **From a spec:** `deaf_cs_from_spec(&spec, prev, n_prev, bass_degree, strum, follow, &step)` takes a spec of
@@ -70,6 +70,31 @@ A step on track 4 reuses Felucca's `step_t`. `deaf_chord_step_t` mirrors the thr
   - It keeps each note's scale degree when the two scales have the same number of tones. For example, C major goes
     to C minor as C E G â†’ C Eb G.
   - Otherwise it snaps each note to the new scale.
+
+## Shell voicings
+
+`deaf_chord_spec_t.shell` (0 = off, so every old spec builds as before) picks a 3-note guide-tone voicing instead of
+the 4-note chord. `inv` is ignored.
+
+- **A** is root, 3rd, 7th. **B** is root, 7th, then the 3rd an octave up (`DEAF_SH_A`, `DEAF_SH_B`).
+- **No 7th in the chord:** the colour tone takes the 7th's place: the 6th, else the added 9th, else the 5th (b5 for
+  dim, #5 for aug). A sus chord's sus tone stands for the 3rd. A power chord gives root + 5th (2 notes).
+- **`| DEAF_SH_ROOTLESS`** leaves the root out for when the auto-bass plays it: 3rd, 7th, 9th. A triad (no 7th) gives
+  3rd, 5th, 9th. A chord with no 3rd (sus, dim, aug) takes its 5th in place of the 9th, so it can have 2 notes.
+- **`DEAF_SH_AUTO`** (with `prev` and `n_prev` from the caller, no globals) builds A and B and keeps the one that moves
+  fewer semitones from the previous chord (pair by pair, low to high). Without `prev` it is A.
+- **Register:** the lowest note is at least C3 (48); the whole shell drops an octave while its top is over `reg_hi`
+  (default C5 = 84), as long as the bottom stays at or over C3.
+- **Step:** the step stores the 3 notes (`n = 3`), so decoding is unchanged. `acc` bit 7 (`DEAF_CS_SHELL`) is set by
+  `deaf_cs_from_spec` as a label only; steps from before have it 0.
+
+C minor ii–V–i in shells, octave 3, `DEAF_SH_AUTO` (the V uses harmonic minor, so it is G7):
+
+| chord | form | notes (MIDI) |
+|---|---|---|
+| iiø7 (Dm7b5) | A | 50 53 60 (D F C) |
+| V7 (G7) | A | 55 59 65 (G B F) |
+| i7 (Cm7) | B | 48 58 63 (C Bb Eb) |
 
 ## Worked example: a hip-hop loop (C minor, DIA7 chords, octave 3)
 
@@ -124,6 +149,7 @@ CC="python -m ziglang cc" sh tests/run_deaf_chord_tests.sh     # no C compiler: 
 | `deaf_theory_test`, `deaf_chord_test` | CoralFlower's own tests, with the names renamed |
 | `deaf_strum_test` | Order, octaves, gaps, the limit, and swing equal to Felucca's formula |
 | `deaf_bass_test` | Results equal CoralFlower's `cfp_bass_calc` for every root, pitch class, octave and octaver; zones |
+| `deaf_shell_test` | Shell spellings of every type in several keys, rootless forms, register bounds, voice-led A/B pick, old specs and steps unchanged |
 | `deaf_chordstep_test` | `acc` round trip, the converter across every scale, degree, type, inversion and octave, the cut, live steps, follow key |
 
 Every test runs a second time under UBSan when the compiler supports it.

@@ -95,6 +95,117 @@ int deaf_cs_reduce(const uint8_t *notes, int n, int root_pc, uint8_t out[DEAF_CS
     return k;
 }
 
+/* ------------------------------------------------------------- shell voicings --- */
+static int deafcs_lift(int iv, int above)   /* the lowest iv + 12k that is over `above` */
+{
+    while (iv <= above)
+        iv += 12;
+    return iv;
+}
+
+/* the offsets (from the root) of a shell, low to high, written to off[3]; form 0 = A, 1 = B. Returns how many */
+static int deafcs_shell_offsets(uint32_t mask, int form, int rootless, int off[3])
+{
+    uint32_t pcm = (mask | (mask >> 12)) & 0xFFFu;
+    int t = -1, sv = -1, e = -1, n = 0, i, j;
+    if (pcm & (1u << 4)) t = 4;                          /* the 3rd (or the sus tone) */
+    else if (pcm & (1u << 3)) t = 3;
+    else if (pcm & (1u << 5)) t = 5;
+    else if (pcm & (1u << 2)) t = 2;
+    if (pcm & (1u << 11)) sv = 11;                       /* the 7th, else the colour tone */
+    else if (pcm & (1u << 10)) sv = 10;
+    else if (pcm & (1u << 9)) sv = 9;
+    else if (t != 2 && (pcm & (1u << 2))) sv = 2;        /* an added 9th */
+    else if (pcm & (1u << 7)) sv = 7;
+    else if (pcm & (1u << 6)) sv = 6;
+    else if (pcm & (1u << 8)) sv = 8;
+    if (rootless) {
+        if ((t == 3 || t == 4) && sv != 2)
+            e = 2;                                       /* the 9th */
+        if (e < 0 || e == sv) {
+            e = (pcm & (1u << 7)) ? 7 : (pcm & (1u << 6)) ? 6 : (pcm & (1u << 8)) ? 8 : -1;
+            if (e == sv)
+                e = -1;
+        }
+    }
+    if (t < 0 && sv < 0)
+        return 0;
+    if (form == 0) {                                     /* A: [R] 3 7 [9]: each tone over the one before */
+        int seq[4], m = 0, prev = -1;
+        if (!rootless) seq[m++] = 0;
+        if (t >= 0) seq[m++] = t;
+        if (sv >= 0) seq[m++] = sv;
+        if (rootless && e >= 0) seq[m++] = e;
+        for (i = 0; i < m; i++) {
+            prev = i == 0 ? seq[0] : deafcs_lift(seq[i], prev);
+            off[n++] = prev;
+        }
+    } else {                                             /* B: [R] 7 3 (and the 9th), the 7th at the bottom */
+        int hi[2], h = 0, base = sv >= 0 ? sv : t;
+        if (base < 5 && t >= 0 && sv >= 0)               /* (a 9th goes over the octave) */
+            base += 12;
+        if (!rootless) off[n++] = 0;
+        off[n++] = base;
+        if (sv >= 0 && t >= 0) hi[h++] = t;
+        if (rootless && e >= 0) hi[h++] = e;
+        for (i = 0; i < h; i++)
+            hi[i] = deafcs_lift(hi[i], base);
+        for (i = 0; i < h; i++)                          /* (2 values: order them) */
+            for (j = i + 1; j < h; j++)
+                if (hi[j] < hi[i]) { int x = hi[i]; hi[i] = hi[j]; hi[j] = x; }
+        for (i = 0; i < h; i++)
+            off[n++] = hi[i];
+    }
+    return n;
+}
+
+/* a shell placed on root note rn inside the keys register; returns the count, *rn_out the root's note */
+static int deafcs_shell_place(int rn, const int *off, int n, int hi, uint8_t *out, int *rn_out)
+{
+    int i, lo = DEAF_CS_SHELL_LO;
+    while (rn + off[0] < lo && rn + off[n - 1] + 12 <= 127)
+        rn += 12;
+    while (rn + off[n - 1] > hi && rn + off[0] - 12 >= lo)
+        rn -= 12;
+    while (rn + off[n - 1] > 127)
+        rn -= 12;
+    while (rn + off[0] < 0)
+        rn += 12;
+    for (i = 0; i < n; i++)
+        out[i] = (uint8_t)(rn + off[i]);
+    *rn_out = rn;
+    return n;
+}
+
+static int deafcs_move(const uint8_t *a, int na, const uint8_t *p, int np)   /* semitones moved, pair by pair */
+{
+    int i, d = 0;
+    for (i = 0; i < na && i < np; i++)
+        d += a[i] > p[i] ? a[i] - p[i] : p[i] - a[i];
+    return d + 12 * (na > np ? na - np : np - na);       /* (a missing partner costs an octave) */
+}
+
+static int deafcs_shell(int rn, uint32_t mask, int mode, const uint8_t *prev, int n_prev, int hi, uint8_t out[3],
+                        int *rn_out)
+{
+    int off[3], n, rootless = (mode & DEAF_SH_ROOTLESS) != 0, form = (mode & 3) == DEAF_SH_B;
+    if ((mode & 3) == DEAF_SH_AUTO && prev && n_prev > 0) {
+        uint8_t a[3], b[3];
+        int na, nb, ra, rb, offa[3], offb[3], mna, mnb;
+        mna = deafcs_shell_offsets(mask, 0, rootless, offa);
+        mnb = deafcs_shell_offsets(mask, 1, rootless, offb);
+        if (mna <= 0)
+            return 0;
+        na = deafcs_shell_place(rn, offa, mna, hi, a, &ra);
+        nb = deafcs_shell_place(rn, offb, mnb, hi, b, &rb);
+        form = deafcs_move(b, nb, prev, n_prev) < deafcs_move(a, na, prev, n_prev);
+    }
+    n = deafcs_shell_offsets(mask, form, rootless, off);
+    if (n <= 0)
+        return 0;
+    return deafcs_shell_place(rn, off, n, hi, out, rn_out);
+}
+
 int deaf_cs_build(const deaf_chord_spec_t *s, const uint8_t *prev, int n_prev, uint8_t out[DEAF_CS_NOTES],
                   int *root_pc, int *root_note)
 {
@@ -116,6 +227,15 @@ int deaf_cs_build(const deaf_chord_spec_t *s, const uint8_t *prev, int n_prev, u
                                                           * the octave): once, so the 4 slots hold 4 tones */
         if (((mask >> i) & 1u) && ((mask >> (i - 12)) & 1u))
             mask &= ~(1u << i);
+    if (s->shell && (s->shell & 3) && s->shell <= (DEAF_SH_ROOTLESS | DEAF_SH_AUTO)) {   /* a shell voicing */
+        int hi = s->reg_hi ? s->reg_hi : DEAF_CS_REG_HI;
+        n = deafcs_shell(rn, mask, s->shell, prev, n_prev, hi, out, &rn);
+        if (n && root_pc)
+            *root_pc = rpc;
+        if (n && root_note)
+            *root_note = rn;
+        return n;
+    }
     n = deaf_voice(rn, mask, 0, v);                      /* root position, then the cut, then the inversion */
     n = deaf_cs_reduce(v, n, rpc, v);
     for (i = 0; i < n; i++)
@@ -164,6 +284,8 @@ int deaf_cs_from_spec(const deaf_chord_spec_t *s, const uint8_t *prev, int n_pre
         bpc = deaf_bass_pc(rpc, mask, bass_deg);
     }
     st->acc = n ? deaf_cs_acc(bpc, strum, follow) : 0u;
+    if (n && s->shell && (s->shell & 3) && s->shell <= (DEAF_SH_ROOTLESS | DEAF_SH_AUTO))
+        st->acc |= DEAF_CS_SHELL;
     return n;
 }
 

@@ -26,6 +26,7 @@ static int notes_are(const uint8_t *v, int n, int a, int b, int c, int d)
 static int build(int scale, int tonic, int deg, int type, int inv, int oct, uint8_t out[4])
 {
     deaf_chord_spec_t s;
+    memset(&s, 0, sizeof s);
     s.scale = (uint8_t)scale;
     s.tonic = (uint8_t)tonic;
     s.degree = (uint8_t)deg;
@@ -99,7 +100,7 @@ int main(void)
     CHECK(notes_are(v, n, 60, 64, 67, -1), "a bad inversion: root position");
     /* AUTO: the closest to the chord before (C -> F: C F A) */
     {
-        deaf_chord_spec_t sp = {DEAF_SC_MAJOR, 0, 3, DEAF_CT_DIA, DEAF_CS_INV_AUTO, 4, 0};
+        deaf_chord_spec_t sp = {DEAF_SC_MAJOR, 0, 3, DEAF_CT_DIA, DEAF_CS_INV_AUTO, 4, 0, 0};
         static const uint8_t prev[3] = {60, 64, 67};
         int rpc = -1, rn = -1;
         n = deaf_cs_build(&sp, prev, 3, v, &rpc, &rn);
@@ -108,7 +109,7 @@ int main(void)
         CHECK(notes_are(v, n, 65, 69, 72, -1), "auto with nothing before: root position");
     }
     {
-        deaf_chord_spec_t bad = {DEAF_NSCALES, 0, 0, 0, 0, 4, 0};
+        deaf_chord_spec_t bad = {DEAF_NSCALES, 0, 0, 0, 0, 4, 0, 0};
         CHECK(deaf_cs_build(&bad, 0, 0, v, 0, 0) == 0, "bad scale");
         bad.scale = 0;
         bad.type = DEAF_NCT;
@@ -146,7 +147,7 @@ int main(void)
                 for (o2 = 0; o2 <= 9; o2++) {
                     int last_rn = -1;
                     for (d2 = 0; d2 < 16; d2++) {
-                        deaf_chord_spec_t sp = {0, 0, 0, 0, 0, 0, 0}, up;
+                        deaf_chord_spec_t sp = {0, 0, 0, 0, 0, 0, 0, 0}, up;
                         uint8_t a[4], b2[4];
                         int na, nb, rpc = -1, rn = 0, rn2 = 0;
                         sp.scale = (uint8_t)sc2;
@@ -196,7 +197,7 @@ int main(void)
 
     /* 4. round trip spec -> step -> fields: notes as built, bass from the bass degree, strum, follow */
     {
-        deaf_chord_spec_t sp = {DEAF_SC_MAJOR, 0, 4, DEAF_CT_DIA7, 0, 4, 0};   /* G7 */
+        deaf_chord_spec_t sp = {DEAF_SC_MAJOR, 0, 4, DEAF_CT_DIA7, 0, 4, 0, 0};   /* G7 */
         deaf_chord_step_t st;
         uint8_t want[4];
         int wn = deaf_cs_build(&sp, 0, 0, want, 0, 0);
