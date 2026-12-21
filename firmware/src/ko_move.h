@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* From PIGEON (https://github.com/TheShrimpBlimp/pigeon), by The Shrimp Blimp and contributors; DEAF changes noted inline. */
 /* Resumable leftward bank rewrite. The updater's idle staging area holds the
  * new header, two rotating snapshot logs and one verified redo sector.
  * Caller supplies KM_READ, KM_WRITE, KM_ERASE, KM_BANK_READ, KM_BANK_PHYS,

@@ -55,8 +55,8 @@ int KO_TEST_MAIN(void)
 {
     int bad = 0; ui_power_on(); memset(&ko, 0, sizeof ko); memset(ko_flash, 255, sizeof ko_flash);
 #if FELUCCA_SAMPLER_ONLY
-    bad += check("sampler profile identifies itself as PIGEON",
-                 !strcmp(FW_DISPLAY_NAME, "PIGEON") && !strcmp(SPLASH_LINES[0], "PIGEON"));
+    bad += check("sampler profile identifies itself as DEAF",
+                 !strcmp(FW_DISPLAY_NAME, "DEAF") && !strcmp(SPLASH_LINES[0], "DEAF"));
 #else
     bad += check("upstream compatibility profile is not branded PIGEON",!strcmp(FW_DISPLAY_NAME,"Felucca"));
 #endif

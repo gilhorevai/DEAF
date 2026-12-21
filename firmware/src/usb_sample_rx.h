@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* From PIGEON (https://github.com/TheShrimpBlimp/pigeon), by The Shrimp Blimp and contributors; DEAF changes noted inline. */
 /* USB OUT is host-clocked mono PCM16 at 22050 Hz. IRQ produces, main loop consumes.
  * Never wrap over unread samples: one overrun invalidates the take. */
 #ifndef USB_SAMPLE_POOL

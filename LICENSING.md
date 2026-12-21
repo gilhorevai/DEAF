@@ -20,8 +20,9 @@ FM-1 contributors via PIGEON, GPL-3.0-only.
 DEAF does **not** use PIGEON's name or logo for itself: PIGEON's logo (by Dendy0097) and its splash art are not part
 of DEAF. DEAF does not bundle PIGEON's MP3 decoder (libmad): DEAF's samples are IMA ADPCM only.
 
-The UI font is Little Character by Disastrid (<https://github.com/disastrid/LittleCharacter>), SIL OFL 1.1:
-`assets/fonts/LittleCharacterRegular.ttf`, `LICENSES/LittleCharacter-OFL.txt`. The record-view geometry of the
+The sampler UI font is Little Character Regular by S M Astrid Bin (Disastrid), copyright May 2025, SIL OFL 1.1 (as
+PIGEON uses it): `assets/fonts/LittleCharacterRegular.ttf`, `assets/fonts/LittleCharacter-OFL.txt`,
+`LICENSES/LittleCharacter-OFL.txt`. The record-view geometry of the
 sampler UI follows VoltViz (MIT, `LICENSES/MIT-VoltViz.txt`).
 
 ## What is GPL-3.0-only

@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* From PIGEON (https://github.com/TheShrimpBlimp/pigeon), by The Shrimp Blimp and contributors; DEAF changes noted inline. */
 /* Keep active chops in place, or append them to the other song's empty keys.
  * Merge overlapping source intervals. Empty keys retain their note numbers. */
 static struct {uint32_t source,a,b,out;} ko_keep_ranges[32] __attribute__((section(".pool")));

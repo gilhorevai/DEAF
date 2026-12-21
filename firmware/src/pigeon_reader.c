@@ -62,9 +62,9 @@ static void pr_snapshot(void)
         pr_value(1,"character",nm.cur<nm.len?(char[2]){nm.s[nm.cur],0}:"empty");pr_value(2,"random name",nm.s);
         str_cpy(pr.detail,"White keys type letters. Black keys move, insert a space, delete, or change to numbers. Octave up saves. Octave down cancels.",sizeof pr.detail);return;}
     if(ui.menu){
-        if(ui.menu==2){str_cpy(pr.context,"PIGEON credits",sizeof pr.context);
+        if(ui.menu==2){str_cpy(pr.context,"DEAF credits",sizeof pr.context);
             str_cpy(pr.detail,"By The Shrimp Blimp. Based on Felucca by Leo Kuroshita and Hugelton Instruments. Font by Disastrid. Logo by Dendy0097. Screen reader protocol by Charles Vestal. Presets scrolls. Octave down returns.",sizeof pr.detail);return;}
-        if(ui.menu==3){str_cpy(pr.context,"PIGEON device information",sizeof pr.context);
+        if(ui.menu==3){str_cpy(pr.context,"DEAF device information",sizeof pr.context);
             str_cpy(pr.detail,"Firmware ",sizeof pr.detail);pr_add(pr.detail,sizeof pr.detail,FW_DISPLAY_VERSION);
             pr_add(pr.detail,sizeof pr.detail,". Battery level ");pr_number(pr.detail,sizeof pr.detail,batt_shown());
             static const char *const usb_state[]={"off","waiting for host","bus detected","being configured","midi active"};

@@ -172,7 +172,7 @@ static void menu_head(void)
 {
 #if FELUCCA_SAMPLER_ONLY
     cv_begin(240,H_HEAD,T_BG);
-    cv_text(8,5,&AF_S,ui.menu==3?"PIGEON / INFO":ui.menu==2?"PIGEON / CREDITS":"PIGEON / SETTINGS",T_THEME);
+    cv_text(8,5,&AF_S,ui.menu==3?"DEAF / INFO":ui.menu==2?"DEAF / CREDITS":"DEAF / SETTINGS",T_THEME);
     cv_text(172,5,&AF_S,ui.menu>=2?"OCT- BACK":"HOME EXIT",T_MID);
     cv_rect(8,H_HEAD-1,224,1,T_MID);cv_blit(0,Y_HEAD);return;
 #endif

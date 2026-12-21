@@ -467,7 +467,7 @@ typedef struct {
 static const page_t PAGES[] = {
 #if FELUCCA_SAMPLER_ONLY
     /* PIGEON owns its screens in ko_ui.c. No legacy page registry. */
-    {"PIGEON", FAM_HOME, SC_TRACK, GR_NONE, {0xFF,0xFF,0xFF,0xFF}},
+    {"SAMPLER", FAM_HOME, SC_TRACK, GR_NONE, {0xFF,0xFF,0xFF,0xFF}},
 #else
     {"ENV", FAM_ENV, SC_TRACK, GR_ADSR, {P_ATK, P_DEC, P_SUS, P_REL}},
     {"ENV DEST", FAM_ENV, SC_TRACK, GR_NONE, {P_ED_FLT, P_ED_PIT, P_ED_SHP, P_ESYNC}},   /* (P_ED_FX: nothing reads it);

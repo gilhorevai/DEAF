@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* From PIGEON (https://github.com/TheShrimpBlimp/pigeon), by The Shrimp Blimp and contributors; DEAF changes noted inline. */
 /* Flash-backed shared song/kit pool. Header is committed last; legacy FSMP
  * remains readable until a bank upload explicitly replaces it. */
 #define KO_VOFF 0x40000000u

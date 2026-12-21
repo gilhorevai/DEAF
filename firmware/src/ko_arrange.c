@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* From PIGEON (https://github.com/TheShrimpBlimp/pigeon), by The Shrimp Blimp and contributors; DEAF changes noted inline. */
 /* Main-loop pattern editing; project slots A-D retain the existing FUNA ABI. */
 static chain_pattern_t ko_clipboard __attribute__((section(".pool")));
 static uint8_t ko_clip_valid,ko_paste_target=255;

@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* From PIGEON (https://github.com/TheShrimpBlimp/pigeon), by The Shrimp Blimp and contributors; DEAF changes noted inline. */
 /* Inlined into the RAM flash-program wait, with IRQs masked and XIP disabled.
  * Do not call the normal SIE helpers: their timeout path lives in flash.
  * A stuck controller invalidates the take instead of blocking flash recovery. */

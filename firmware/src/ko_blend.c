@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* From PIGEON (https://github.com/TheShrimpBlimp/pigeon), by The Shrimp Blimp and contributors; DEAF changes noted inline. */
 /* Opposite loop edges are prepared outside the audio interrupt. */
 #define KO_BLEND_N 192u
 typedef struct {uint32_t a,b,generation,after;uint16_t n;volatile uint8_t ready;uint8_t reverse;} ko_blend_t;

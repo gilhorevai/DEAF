@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* From PIGEON (https://github.com/TheShrimpBlimp/pigeon), by The Shrimp Blimp and contributors; DEAF changes noted inline. */
 /* Small, labelled pages: one gesture to select, duplicate or append a phrase. */
 static void ko_mixer_turn(uint32_t k,int32_t steps)
 {

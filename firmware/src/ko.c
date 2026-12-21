@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* From PIGEON (https://github.com/TheShrimpBlimp/pigeon), by The Shrimp Blimp and contributors; DEAF changes noted inline. */
 /* Main-loop edits; audio reads immutable decoder checkpoints. */
 static const ko_comp_t KO_COMP_DEFAULT = {12, 1, 10, 10, 0}; /* dB, ratio, ms, 10ms, dB */
 static const ko_table_t *ko_table(void) { return &ko.table[ko.current]; }

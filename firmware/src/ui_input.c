@@ -2286,7 +2286,7 @@ static void setup_title(void)
 {
 #if FELUCCA_SAMPLER_ONLY
     lcd_fill(0,0,240,240,T_BG);
-    draw_text_line(8,5,224,&AF_S,"PIGEON / CALIBRATION",T_THEME,T_BG,0);
+    draw_text_line(8,5,224,&AF_S,"DEAF / CALIBRATION",T_THEME,T_BG,0);
     lcd_fill(8,23,224,1,T_MID);
     draw_text_line(8,180,224,&AF_S,"TEACH EACH BUTTON AND KNOB",T_MID,T_BG,0);
     draw_text_line(8,205,224,&AF_S,"ANY PIANO KEY CANCELS",T_MID,T_BG,0);

@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* From PIGEON (https://github.com/TheShrimpBlimp/pigeon), by The Shrimp Blimp and contributors; DEAF changes noted inline. */
 /* An optional record at +256 in USR1's reserved last sector. SLM1 at +0 stays readable.
  * One copy, as SLM1: a torn write loses edits, never sample audio. Decoder states are rebuilt.
  * Slot CRCs bind each compressor to its audio; projects continue using FUNA unchanged. */

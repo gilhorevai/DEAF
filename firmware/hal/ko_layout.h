@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* From PIGEON (https://github.com/TheShrimpBlimp/pigeon), by The Shrimp Blimp and contributors; DEAF changes noted inline. */
 /* Optional KO storage ABI 2. Keep in sync with tools/ko_bank.py. */
 #pragma once
 #ifndef FELUCCA_KO_STORAGE

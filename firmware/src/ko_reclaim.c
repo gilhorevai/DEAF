@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* From PIGEON (https://github.com/TheShrimpBlimp/pigeon), by The Shrimp Blimp and contributors; DEAF changes noted inline. */
 /* Stopped-only sample maintenance. No extra sector buffer: reuse the canvas. */
 #ifndef KM_READ
 #define KM_READ(off,p,n) memcpy(p,KO_BANK_XIP(off),n)

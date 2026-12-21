@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* From PIGEON (https://github.com/TheShrimpBlimp/pigeon), by The Shrimp Blimp and contributors; DEAF changes noted inline. */
 /* HOME is the KO editor; standard SEQ, SAVE, layers and menu remain available. */
 static int ko_phrase_dirty(void);
 static void ko_pattern_prompt(char *text,uint32_t size);

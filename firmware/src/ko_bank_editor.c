@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* From PIGEON (https://github.com/TheShrimpBlimp/pigeon), by The Shrimp Blimp and contributors; DEAF changes noted inline. */
 /* Commands 90..96, explicitly negotiated before any erase. All addresses are
  * logical pool offsets, never host-supplied physical flash addresses. */
 /* Command 91 silences/invalidate all sources before sharing these headers.

@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* From PIGEON (https://github.com/TheShrimpBlimp/pigeon), by The Shrimp Blimp and contributors; DEAF changes noted inline. */
 /* Main-loop writer. Record into unused, pre-erased pool sectors. Existing bank
  * remains readable until explicit SAVE; cancel/error leaves its header untouched.
  * Saving rewrites the header sector, with the same power-cut limitation as bank

@@ -6,8 +6,8 @@
 int main(void) {
  int bad=0;ui_power_on();memset(ko_states,0,sizeof ko_states);
  memset(ko_flash,255,sizeof ko_flash);slc_store_boot();fixture(0,0);fixture(1,1);fixture(2,0);
- bad+=check("PIGEON has no legacy page registry",NPAGES==1&&!strcmp(PAGES[0].title,"PIGEON")&&PAGES[0].graph==GR_NONE);
- bad+=check("PIGEON identity requires sampler-only profile",!strcmp(FW_DISPLAY_NAME,"PIGEON"));
+ bad+=check("PIGEON has no legacy page registry",NPAGES==1&&!strcmp(PAGES[0].title,"SAMPLER")&&PAGES[0].graph==GR_NONE);
+ bad+=check("PIGEON identity requires sampler-only profile",!strcmp(FW_DISPLAY_NAME,"DEAF"));
  ui_prefs2=0;ui.home=0;ui.page=255;song.sel=3;ko.on=0;ko.view=255;
  ui_input();bad+=check("old settings cannot disable PIGEON or select a legacy page",ko.on&&ui.home&&ui.page==0&&song.sel==0&&ko.view==0);
  ko_setup();song.sel=2;ko_setup_second();song.sel=0;
