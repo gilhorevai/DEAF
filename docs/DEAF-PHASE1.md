@@ -53,7 +53,7 @@ phase 2; **track 4 is kept free for the CHORD track** (`SAMPLER_PARTS` 3, `MIX_P
 - `felucca.c` (the whole unity build) type-checks with `zig cc -target riscv32 -fsyntax-only` in the sampler profile
   and in plain Felucca.
 - Every C host test line of `run_tests.sh` (101) compile-checked for `x86_64-linux-musl` (they need fork/wait: not
-  run here): 90 compile; the 11 that fail are the upstream drift above.
+  run here): 89 compile; the 12 that fail are the upstream drift above.
 - Python: target_budget_test (23), fm1pkg_test (4), pigeon_library_test, ko_upload_test,
   fm1_rescue_flash_ids_test pass.
 - Fonts were generated locally without kerning (Pillow without raqm): CI's build is the reference.
