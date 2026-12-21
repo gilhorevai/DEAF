@@ -79,7 +79,7 @@ static int ota_prog(uint32_t off, const void *p, uint32_t n) { if (off < 0xE0000
 static int ota_fread(uint32_t off, void *p, uint32_t n) { memcpy(p, nor + off, n); return 0; }
 static void ota_show(uint32_t step, int32_t code) { (void)step; (void)code; }
 static void ota_commit(const uint8_t *parm) { (void)parm; }
-#include "../firmware/bsp/chip/ota.c"
+#include "ota.c"     /* (DEAF: build/bsp/chip/ota.c, felucca-bsp's with firmware/bsp-patches: run_tests.sh HALI) */
 
 static void (*flash_audit)(uint32_t) = NULL;
 static int ldr_fread(uint32_t off, void *p, uint32_t n) { memcpy(p, nor + off, n); return 0; }
@@ -160,26 +160,6 @@ static void set_fl_size(uint8_t *lg, uint32_t size)
 }
 
 static int check(const char *what, int ok) { printf("%-56s %s\n", what, ok ? "ok" : "FAIL"); return ok ? 0 : 1; }
-
-static void set_fl_size(uint8_t *lg, uint32_t size)
-{
-    uint8_t h[0x40 + 11 * 0x50];
-    uint32_t i, n;
-    memcpy(h, lg, sizeof h);
-    ota_jl_enc(h, 0x40);
-    n = ota_rd16(h + 8);
-    for (i = 0; i < n; i++) {
-        uint8_t *e = h + 0x40 + i * 0x50u;
-        ota_jl_enc(e, 0x50);
-        if (ota_rd16(e) == 0)
-            ota_wr32(e + 12, size);
-        ota_jl_enc(e, 0x50);
-    }
-    ota_wr16(h + 2, ota_crc16(h + 0x40, n * 0x50u, 0));   /* (over the entries as stored) */
-    ota_wr16(h, ota_crc16(h + 2, 0x3E, 0));
-    ota_jl_enc(h, 0x40);
-    memcpy(lg, h, 0x40 + n * 0x50u);
-}
 
 int main(int argc, char **argv)
 {

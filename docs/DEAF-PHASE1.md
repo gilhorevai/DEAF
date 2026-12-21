@@ -40,8 +40,11 @@ phase 2; **track 4 is kept free for the CHORD track** (`SAMPLER_PARTS` 3, `MIX_P
 - Track 4's MIDI channel is not stored in the KO project (phase 2, with the CHORD track).
 - MP3 still named in a few comments/docs (`docs/sampler/*`, `eng_slice.c`, `ko_blend.c`); `pigeon_library.py render()`
   has a dead codec-2 path.
-- Upstream drift, untouched by this merge: `tests/midi_uart_test.c` and `tests/fm6_eff_test.c` (`sx_ready` /
-  `sx_frame_len` were removed from 1.8.5's usb.c); `tests/uac_test.c` (`fm1_ticks`, `UA_LO`).
+- Upstream drift (fails on DEAF main too; not fixed here): `sx_ready` / `sx_frame_len` are gone from 1.8.5's usb.c but
+  still used by `tests/midi_uart_test.c`, `fm6_eff_test.c` and `editor_test.c`, so also by everything that includes
+  editor_test.c: `robust_test.c`, `fuzz_ed/proj/smp.c` and PIGEON's new `browser_controller_test.c`.
+  `tests/uac_test.c` fails on `fm1_ticks` / `UA_LO`. One fix of editor_test.c's SysEx stubs would bring back most of them.
+- `tests/ko_preview_test.py` needs `build/ko-fixtures/*.kob`, which the removed MP3 test made; it is not in run_tests.sh.
 - Not measured: image size, RAM and pool for the sampler profile (needs the JieLi toolchain: GitHub Actions).
   Targets: about 364 KB code with PIGEON's 500 KiB bank layout; 1.8.5 main was 521,344 B, .data+.bss 62,452 B,
   pool 326,236 B. `tests/target_budget.py` checks the disassembly on CI.
@@ -49,7 +52,8 @@ phase 2; **track 4 is kept free for the CHORD track** (`SAMPLER_PARTS` 3, `MIX_P
 ## What was tested locally (Windows, no toolchain)
 - `felucca.c` (the whole unity build) type-checks with `zig cc -target riscv32 -fsyntax-only` in the sampler profile
   and in plain Felucca.
-- Every C host test line of `run_tests.sh` compile-checked for `x86_64-linux-musl` (they need fork/wait: not run).
+- Every C host test line of `run_tests.sh` (101) compile-checked for `x86_64-linux-musl` (they need fork/wait: not
+  run here): 90 compile; the 11 that fail are the upstream drift above.
 - Python: target_budget_test (23), fm1pkg_test (4), pigeon_library_test, ko_upload_test,
   fm1_rescue_flash_ids_test pass.
 - Fonts were generated locally without kerning (Pillow without raqm): CI's build is the reference.
