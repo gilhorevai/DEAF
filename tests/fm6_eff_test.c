@@ -79,6 +79,8 @@ static int st_prog(uint32_t off, const void *p, uint32_t n) { (void)off; (void)p
 static int st_erase(uint32_t off) { (void)off; return -1; }
 #include "../firmware/src/storage.c"
 #include "../firmware/src/editor.c"
+/* the BSP queues SysEx frames (sx_made / sx_taken): drop the oldest only when one waits, or sx_taken passes sx_made */
+static void frame_clear(void) { const uint8_t *fp; uint32_t fn; if (ota_frame_get(&fp, &fn)) ota_frame_done(); }
 
 static int bad, nchecks;
 static void check(const char *what, int ok)
@@ -101,7 +103,7 @@ static void reset(void)
     memset(eng_mem, 0, sizeof eng_mem); memset(eng_mem_owner, 0, sizeof eng_mem_owner);
     memset(fm6_eff, 0, sizeof fm6_eff); memset(fm6_lfo, 0, sizeof fm6_lfo);
     host_progress = 1; host_wire_n = 0;
-    transport_req = panic_req = 0; sx_ready = sx_collect = sx_busy = 0;
+    transport_req = panic_req = 0; sx_made = sx_taken = sx_r = 0; sx_collect = sx_busy = 0;
     so_r = so_w = mi_r = mi_w = 0; midi_in_overflow = 0; usb.config = 1;
     for (i = 0; i < G_COUNT; i++) song.g[i] = GP[i].def;
     song.master_q12 = 4096;
@@ -116,7 +118,7 @@ static void reset(void)
 static uint32_t request(uint32_t cmd, const uint8_t *a, uint32_t n)
 {
     uint32_t i;
-    host_wire_n = 0; ota_frame_done();
+    host_wire_n = 0; frame_clear();
     sysex_byte(0xF0); sysex_byte(ED_HDR0); sysex_byte(ED_HDR1); sysex_byte(ED_HDR2); sysex_byte((uint8_t)cmd);
     for (i = 0; i < n; i++) sysex_byte(a[i]);
     sysex_byte(0xF7); ed_service(); host_drain();

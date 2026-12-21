@@ -757,10 +757,78 @@ static __attribute__((noinline)) void perf_key_remap(void)
     }
 }
 
+/* DEAF CHORD mode: CHRD = CORAL runs CoralFlower's chord engine (deaf_chord.c, docs/DEAF-CHORDS.md). The keys are
+ * CoralFlower's Top + Lock layout: the white keys are the scale-degree roots, the black keys pick the chord type and
+ * held buttons combine (black key 0 is HOLD). deaf_chord_key() resolves what the hands ask for; the notes that
+ * start or end are the difference between that chord and what already sounds, sent through input_on / input_off
+ * like so many keys. KEY and SCALE follow the track's ROOT and SCALE. Not wired yet: STRUM, auto-bass, the chord
+ * track's step encoding and the CHORD screens (docs/DEAF-CHORDS.md "Still to do" 3 to 6). */
+static deaf_chord_t coral[NTRK];
+static uint8_t coral_on[NTRK][DEAF_MAX_NOTES], coral_n[NTRK];   /* the notes this track's CORAL keys started */
+static uint8_t coral_ready, kb_coral[27];                      /* per key: it went down as a CORAL key */
+static const uint8_t CORAL_SCALE[16] = {                        /* Felucca SCALE_MASK order -> DEAF_SC_* */
+    DEAF_SC_CHROMATIC, DEAF_SC_MAJOR, DEAF_SC_MINOR, DEAF_SC_DORIAN, DEAF_SC_MIXOLYDIAN, DEAF_SC_MAJ_PENT,
+    DEAF_SC_MIN_PENT, DEAF_SC_HARM_MINOR, DEAF_SC_PHRYGIAN, DEAF_SC_LYDIAN, DEAF_SC_LOCRIAN, DEAF_SC_MEL_MINOR,
+    DEAF_SC_BLUES, DEAF_SC_WHOLE, DEAF_SC_DIM_HW, DEAF_SC_DIM_WH };
+static void coral_sync(track_t *t, uint32_t ti)                  /* KEY / SCALE of the track into the engine */
+{
+    deaf_chord_cfg_t cfg = coral[ti].cfg;
+    uint32_t sc = (uint32_t)clamp(t->p[P_SCALE], 0, 15);
+    cfg.tonic = (uint8_t)(((uint32_t)t->p[P_ROOT] % 12u + 12u) % 12u);
+    cfg.scale = CORAL_SCALE[sc];
+    if (cfg.tonic != coral[ti].cfg.tonic || cfg.scale != coral[ti].cfg.scale)
+        deaf_chord_config(&coral[ti], &cfg);
+}
+/* a CORAL key went down / up: start and end exactly the notes the chord gained and lost */
+static void coral_key(uint32_t k, track_t *t, int down)
+{
+    uint32_t ti = trk_index(t) % NTRK, i, j, mc = trk_midi_ch(ti), vel = kb_vel;
+    uint8_t now[DEAF_MAX_NOTES], nn = 0;
+    if (!coral_ready) {
+        for (i = 0; i < NTRK; i++) {
+            deaf_chord_cfg_t cfg;
+            deaf_chord_defaults(&cfg);
+            deaf_chord_init(&coral[i], &cfg);
+        }
+        coral_ready = 1;
+    }
+    coral_sync(t, ti);
+    deaf_chord_key(&coral[ti], (int)k, down);
+    if (coral[ti].out.sounding)
+        for (i = 0; i < coral[ti].out.n && nn < DEAF_MAX_NOTES; i++)
+            now[nn++] = coral[ti].out.note[i];
+    for (i = 0; i < coral_n[ti]; i++) {                         /* ended */
+        for (j = 0; j < nn && now[j] != coral_on[ti][i]; j++) {}
+        if (j == nn) {
+            input_off(t, coral_on[ti][i]);
+            midi_out_event(0x08u | (0x80u | mc) << 8 | (uint32_t)coral_on[ti][i] << 16);
+        }
+    }
+    in_key = (uint8_t)(k + 1u);
+    for (j = 0; j < nn; j++) {                                  /* started */
+        for (i = 0; i < coral_n[ti] && coral_on[ti][i] != now[j]; i++) {}
+        if (i == coral_n[ti]) {
+            input_on(t, now[j], vel);
+            midi_out_event(0x09u | (0x90u | mc) << 8 | (uint32_t)now[j] << 16 | vel << 24);
+        }
+    }
+    in_key = 0;
+    for (i = 0; i < nn; i++)
+        coral_on[ti][i] = now[i];
+    coral_n[ti] = nn;
+    last_note = nn ? now[0] : last_note;
+}
+
 /* key k plays kb_note[k] on track t: its chord (chord.c; the note alone with CHRD OFF). A note another key
  * holds already sounds: it is not started again (nor sent to MIDI OUT); the key keeps its notes */
 static void key_on(uint32_t k, track_t *t)
 {
+    if (t->p[P_CHRD] == CH_CORAL) {                 /* DEAF: CoralFlower's chord engine owns this key */
+        kb_chn[k] = 0;
+        kb_coral[k] = 1;
+        coral_key(k, t, 1);
+        return;
+    }
     uint32_t n = chord_build(t, kb_note[k], kb_chord[k]), i, mc = trk_midi_ch(trk_index(t)), vel = kb_vel;
     kb_chn[k] = 0;
     in_key = (uint8_t)(k + 1u);                     /* (the arp keeps the key: arp_add) */
@@ -779,6 +847,11 @@ static void key_on(uint32_t k, track_t *t)
 /* key k is up: the notes it started end, but those another key still holds */
 static void key_off(uint32_t k, track_t *t)
 {
+    if (kb_coral[k]) {                              /* it went down as a CORAL key: the engine ends what it started */
+        kb_coral[k] = 0;
+        coral_key(k, t, 0);
+        return;
+    }
     uint32_t n = kb_chn[k], i, mc = trk_midi_ch(trk_index(t));
     kb_chn[k] = 0;
     for (i = 0; i < n; i++) {
