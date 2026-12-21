@@ -1,5 +1,9 @@
 # Changelog
 
+## v1.0-beta2
+
+The package identity is now `FM-1_4710`, unique on The Firmware Hub (the first beta used `FM-1_966`, which another firmware already had). Nothing else changed. Update by installing `deaf-1.0-beta2.fwsc` the same way as before.
+
 ## v1.0-beta
 
 First public beta of DEAF for the M-VAVE FM-1, built on Felucca 1.8.5. Tested by the author on one FM-1. Back up first and flash at your own risk.
