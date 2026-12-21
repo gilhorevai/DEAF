@@ -458,15 +458,16 @@ def mixer(pal="BUNKER"):
         c.gauge_db(x + 6, gy, 14, gh, n, HUD_DB_MIN if muted else db, vert=True)
         c.text_c(x + 13, 178, FS, nm, t["text"])
         c.text_c(x + 13, 187, FS, f"{db}", t["dim"] if muted else t["theme"] if db < 0 else t["rec"])
-        if st == "MUTE":
-            c.hazard(x + 2, 199, 22, 12, t["rec"], t["bg"])
-            c.rect(x + 3, 200, 20, 10, t["bg"])
+        if st == "MUTE":                                            # the state plates span the whole strip (24 px): "MUTE" is 23 px wide
+            c.rect(x + 1, 199, 24, 12, t["bg"])
+            c.hazard(x + 1, 199, 24, 2, t["rec"], t["bg"])
+            c.hazard(x + 1, 209, 24, 2, t["rec"], t["bg"])
             c.text_c(x + 13, 196, FS, "MUTE", t["rec"])
         elif st == "CLIP":
-            c.rect(x + 2, 199, 22, 12, t["rec"])
+            c.rect(x + 1, 199, 24, 12, t["rec"])
             c.text_c(x + 13, 196, FS, "CLIP", t["ink"])
         elif st == "SOLO":
-            c.rect(x + 2, 199, 22, 12, t["accent"])
+            c.rect(x + 1, 199, 24, 12, t["accent"])
             c.text_c(x + 13, 196, FS, "SOLO", t["ink"])
             c.brackets(x - 1, 49, 28, 172, 8, t["accent"])
     footer(c, [("SHIFT", "SOLO"), ("REC", "MUTE")])
