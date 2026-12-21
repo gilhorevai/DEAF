@@ -214,7 +214,7 @@ run() { echo "== $1"; shift; "$@" || fail=1; }
 run "package flash boundaries (synthetic SDK)" python3 tests/fm1pkg_test.py
 run "package flash boundaries (Python -O, synthetic SDK)" python3 -O tests/fm1pkg_test.py
 run "#346 fm1_rescue accepts UC25HQ80 (B36014)" python3 tests/fm1_rescue_flash_ids_test.py
-$CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/ko_test" tests/ko_test.c -lm
+$CC -w -DFELUCCA_SAMPLER_ONLY=1 -Ibuild/gen -Ifirmware/src -o "$OUT/ko_test" tests/ko_test.c -lm
 run "KO: pads, independent chops, one shots, compression, metadata and unchanged project format" "$OUT/ko_test"
 $CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/pigeon_chop_finish_test" tests/pigeon_chop_finish_test.c -lm
 run "sampler: per-chop tuning, gain and crossfades" "$OUT/pigeon_chop_finish_test"
