@@ -161,7 +161,7 @@ static int32_t roll_text(uint32_t k, int32_t x, int32_t y, const char *s, uint16
  * test_head_centres): icons by cv_icon_mid, text by its capitals' band (CAP_IN; the odd row left over above it, as
  * everywhere): M (BPM, the song row, the octave, a message: capitals rows 6..16) from y 2, S (OCT, a key hint: rows 7..15)
  * from y 4 */
-#define HEAD_SY CAP_IN(S, H_HEAD)
+#define HEAD_SY (CAP_IN(S, H_HEAD) + 1)
 #define HEAD_MY CAP_IN(M, H_HEAD)
 #define HEAD_TRK_X 4                                   /* the track cushion's cell */
 #define HEAD_REC_X 20                                  /* the REC mark's cell (ink 23..33), after the slot letter if any */
@@ -1619,6 +1619,14 @@ static void ui_draw(void)
     if (counting != (uint8_t)seq_counting()) {          /* a count-in began or ended: the page drawn again after it */
         counting = (uint8_t)seq_counting();
         ui.force = 1;
+    }
+    if (coral_name_req) {                               /* a CORAL chord changed: its name in the header */
+        char nm[16];
+        uint32_t ti = (uint32_t)coral_name_req - 1u;
+        coral_name_req = 0;
+        coral_chord_label(ti, nm);
+        if (nm[0] && !ui.menu && !ui.confirm)
+            ui_message(nm);
     }
     if (!scr_frame())                                   /* MENU > SCREEN OFF: dark (or waking), nothing drawn */
         return;

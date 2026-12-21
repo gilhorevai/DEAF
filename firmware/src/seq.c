@@ -771,6 +771,16 @@ static const uint8_t CORAL_SCALE[16] = {                        /* Felucca SCALE
     DEAF_SC_CHROMATIC, DEAF_SC_MAJOR, DEAF_SC_MINOR, DEAF_SC_DORIAN, DEAF_SC_MIXOLYDIAN, DEAF_SC_MAJ_PENT,
     DEAF_SC_MIN_PENT, DEAF_SC_HARM_MINOR, DEAF_SC_PHRYGIAN, DEAF_SC_LYDIAN, DEAF_SC_LOCRIAN, DEAF_SC_MEL_MINOR,
     DEAF_SC_BLUES, DEAF_SC_WHOLE, DEAF_SC_DIM_HW, DEAF_SC_DIM_WH };
+/* the name of the chord track ti sounds (main loop), "" when none: "Am7", "C/E" */
+static void coral_chord_label(uint32_t ti, char out[16])
+{
+    deaf_spell_t sp;
+    out[0] = 0;
+    if (ti >= NTRK || !coral[ti].out.sounding || coral[ti].out.single)
+        return;
+    deaf_key_spell(coral[ti].cfg.tonic, coral[ti].cfg.scale, &sp);
+    deaf_chord_name(coral[ti].out.root_pc, coral[ti].out.mask, coral[ti].out.bass_pc, &sp, out);
+}
 static void coral_sync(track_t *t, uint32_t ti)                  /* KEY / SCALE of the track into the engine */
 {
     deaf_chord_cfg_t cfg = coral[ti].cfg;
@@ -784,6 +794,7 @@ static void coral_sync(track_t *t, uint32_t ti)                  /* KEY / SCALE 
 #define CORAL_Q 24u
 static struct { uint32_t due; uint8_t ti, note, vel, key; } coral_q[CORAL_Q];
 static uint8_t coral_qn;
+static volatile uint8_t coral_name_req;                          /* a new chord: the track + 1 (ui_draw shows its name) */
 static void coral_start(track_t *t, uint32_t k, uint32_t note, uint32_t vel)
 {
     uint32_t mc = trk_midi_ch(trk_index(t));
@@ -821,7 +832,10 @@ static void coral_key(uint32_t k, track_t *t, int down)
     }
     coral_sync(t, ti);
     if (deaf_chord_key(&coral[ti], (int)k, down) && down && coral[ti].out.sounding && !coral[ti].out.single)
+    {
         hud_fx_push(HFX_CHORD, 0, (uint32_t)coral[ti].out.root_pc % 12u);     /* DEAF: the RANGE view's radar ping */
+        coral_name_req = (uint8_t)(ti + 1u);
+    }
     if (coral[ti].out.sounding) {
         for (i = 0; i < coral[ti].out.n && nn < DEAF_MAX_NOTES; i++)
             now[nn++] = coral[ti].out.note[i];

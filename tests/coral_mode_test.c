@@ -42,6 +42,8 @@ int main(void)
         keys((1u << r) | (1u << b));
         while (hfx_ring_pop(&hfx_ring, &e)) got += e.kind == HFX_CHORD;
         bad += check("a chord (button + root) pushes one radar ping", got == 1u);
+        {   char nm[16]; coral_chord_label(0, nm);
+            bad += check("the chord has a name for the header (and the request is set)", nm[0] && coral_name_req == 1u); }
         keys(0);
     }
     {   uint32_t f;                                  /* HOME > RANGE draws, and leaves cleanly (every look of it) */
