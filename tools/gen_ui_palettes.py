@@ -12,8 +12,8 @@ the rest with fixed blends at palette_set() time (src/gfx.c, the same integer ma
   BG   = color1                 TEXT = color3          THEME = color2
   ACCENT = secondary            REC  = primary         INK = color1 (text on a selection or THEME fill)
   SURF = mix(color1, color2, 12 %)  dialogs, menu rows, mixer strips
-  MID  = mix(BG, TEXT, 70 %)    labels, units, secondary text
-  DIM  = mix(BG, TEXT, 42 %)    inactive, empty steps, disabled
+  MID  = mix(BG, TEXT, 75 %)    labels, units, secondary text
+  DIM  = mix(BG, TEXT, 60 %)    inactive, empty steps, disabled (DEAF: also dim text, >= 4.5:1: DEAF_CHECKS)
   LINE = mix(BG, TEXT, 18 %)    1 px dividers, the faint gauge track
   SEL  = mix(BG, THEME, 80 %)   selection fill and gauge fill (the "mid" of the theme)
   TINT = mix(BG, THEME, 12 %)   a faint area (the selected drum lane)
@@ -40,6 +40,7 @@ from pathlib import Path
 
 # name, color1, color2, color3, primary, secondary (8-bit RGB; stored as RGB565)
 RED, RED_LIGHT = (255, 72, 72), (190, 24, 40)
+SIGNAL = (255, 56, 40)             # DEAF: the BUNKER HUD's signal red (REC, warnings)
 PALETTES = [
     ("GREY",   (14, 14, 14),    (180, 180, 180), (232, 232, 232), RED,       (72, 140, 255)),
     ("GREEN",  (6, 18, 10),     (84, 214, 120),  (226, 244, 230), RED,       (255, 214, 92)),
@@ -55,7 +56,15 @@ PALETTES = [
     # 1.0.2: black and white (the derived tokens are set, not blended: bw()); the old MONO is GREY (id 0)
     # 1.8: its primary and secondary GREY's red and blue (were white)
     ("MONO",   (0, 0, 0),       (255, 255, 255), (255, 255, 255), RED,       (72, 140, 255)),
+    # DEAF "BUNKER HUD" (original palettes, appended: research/05-ui-retro-reskin.md 4.1). BUNKER is the default
+    # (DEFAULT below): VOID black, AMBER values, BONE text, SIGNAL red, RADAR green for the one active thing
+    ("BUNKER", (10, 10, 8),     (255, 180, 0),   (234, 226, 200), SIGNAL,    (72, 255, 104)),
+    # night-vision green: phosphor values, pale green text, white for the active thing
+    ("NIGHTSCOPE", (5, 10, 5),  (72, 255, 104),  (200, 255, 200), SIGNAL,    (255, 255, 255)),
+    # desert: sand-dark ground, ochre values, parchment text, sky-blue active
+    ("DUSTBOWL", (26, 22, 16),  (216, 154, 60),  (234, 220, 184), SIGNAL,    (94, 200, 255)),
 ]
+DEFAULT = "BUNKER"                 # the palette of fresh settings (src/panel.c settings_init: UI_DEFAULT_INDEX)
 BW = "MONO"
 BW_GREY = (82, 82, 82)             # MONO's one mid grey (RGB565 10/20/10): DIM LINE RAISE LANE
 # the 20 palettes of the earlier firmware (index order) -> the new palette
@@ -69,7 +78,7 @@ PAL_TAG = 64                       # stored id = PAL_TAG + index; below 20: an o
 OK_DARK, OK_LIGHT = (84, 214, 120), (20, 140, 60)   # 1.8: the battery on USB power (src/gfx.c T_OK), by BG
 REC_DARK, REC_LIGHT = RED, RED_LIGHT        # (CUSTOM migrated from the five of 1.6 and before: its primary)
 QR_LIGHT, QR_DARK, CRASH_BG, CRASH_INK = (255, 255, 255), (0, 0, 0), (160, 0, 0), (255, 255, 255)
-PCT = {"MID": 70, "DIM": 42, "LINE": 18, "SEL": 80, "TINT": 12, "KEY": 78, "SURF": 12}
+PCT = {"MID": 75, "DIM": 60, "LINE": 18, "SEL": 80, "TINT": 12, "KEY": 78, "SURF": 12}
 RAISE_PCT = 12                     # SURF -> TEXT
 
 
@@ -155,6 +164,20 @@ CHECKS = [("text", "bg", 12.0, "body text"), ("text", "surf", 9.0, "body text on
           ("ink", "accent", 4.5, "text on the ARM badge")]
 
 
+# DEAF's three palettes: every text / background pair of the BUNKER HUD must reach WCAG 4.5:1 (H-01). The HUD tones
+# are those of firmware/src/hud.c hud_tones() (HEADER = a title plate, SEG_OFF = an unlit segment / tag well)
+DEAF_PALETTES = ("BUNKER", "NIGHTSCOPE", "DUSTBOWL")
+DEAF_CHECKS = [("text", "bg"), ("text", "surf"), ("text", "header"), ("mid", "bg"), ("mid", "surf"), ("mid", "header"),
+               ("mid", "seg_off"), ("dim", "bg"), ("dim", "surf"), ("theme", "bg"), ("theme", "surf"),
+               ("theme", "header"), ("accent", "bg"), ("accent", "surf"), ("rec", "bg"), ("ink", "theme"),
+               ("ink", "accent"), ("ink", "key"), ("text", "seg_off")]
+DEAF_MIN = 4.5
+
+
+def deaf_tones(d):
+    return dict(d, header=mix(d["surf"], d["accent"], 14), seg_off=mix(d["bg"], d["text"], 16))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("out", nargs="?")
@@ -180,11 +203,18 @@ def main():
             c = contrast(d[f], d[b])
             if c < lim:
                 fails.append(f"{name}: {f}/{b} {c:.2f} < {lim} ({why})")
+    for name, d in rows:
+        if name in DEAF_PALETTES:
+            t = deaf_tones(d)
+            for f, b in DEAF_CHECKS:
+                c = contrast(t[f], t[b])
+                if c < DEAF_MIN:
+                    fails.append(f"{name}: {f}/{b} {c:.2f} < {DEAF_MIN} (DEAF text pair)")
     if a.report:
-        print(f"{'palette':8s} " + " ".join(f"{f}/{b}".ljust(12) for f, b, _, _ in CHECKS))
+        print(f"{'palette':10s} " + " ".join(f"{f}/{b}".ljust(12) for f, b, _, _ in CHECKS))
         for name, d in rows:
-            print(f"{name:8s} " + " ".join(f"{contrast(d[f], d[b]):5.1f}".ljust(12) for f, b, _, _ in CHECKS))
-        print("minimum  " + " ".join(f"{lim:<12.2f}" for _, _, lim, _ in CHECKS))
+            print(f"{name:10s} " + " ".join(f"{contrast(d[f], d[b]):5.1f}".ljust(12) for f, b, _, _ in CHECKS))
+        print("minimum    " + " ".join(f"{lim:<12.2f}" for _, _, lim, _ in CHECKS))
     if a.out:
         names = [p[0] for p in PALETTES]
         out = ["/* generated by tools/gen_ui_palettes.py: the UI palettes (5 colours each, the rest derived) */",
@@ -195,6 +225,7 @@ def main():
             v = [to565(c, p[0] == BW) for c in p[1:]]
             out.append(f'    {{"{p[0]}", ' + ", ".join(f"0x{x:04x}" for x in v) + "},")
         out += ["};", f"#define UI_NPALETTES {len(PALETTES)}u", "#define UI_GREY_INDEX 0u",
+                f"#define UI_DEFAULT_INDEX {names.index(DEFAULT)}u          /* {DEFAULT}: fresh settings (src/panel.c) */",
                 f"#define UI_BW_INDEX {names.index(BW)}u          /* MONO: black and white (src/gfx.c palette_set) */",
                 f"#define UI_BW_GREY 0x{to565(BW_GREY):04x}u          /* MONO's one grey: DIM LINE RAISE LANE */",
                 f"#define UI_PAL_TAG {PAL_TAG}u          /* stored id = UI_PAL_TAG + index; below 20: an old id */"]
