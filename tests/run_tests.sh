@@ -246,6 +246,7 @@ $CC -w -DFELUCCA_SAMPLER_ONLY=1 -DFELUCCA_KO_DUAL=1 -Ibuild/gen -Ifirmware/src -
 run "sampler: tap/loop tempo, pitch/nudge/conditions, rolls, chop groups and alternate layouts" "$OUT/pigeon_performance_test"
 run "sampler: independent imports and complete archive integrity" python3 tests/pigeon_library_test.py
 run "KO kit upload: exact zones and pad order" python3 tests/ko_upload_test.py
+run "factory hip-hop kit: 16 pads, levels, and a bank the validator accepts" python3 tests/hiphop_kit_test.py
 $CC -w -o "$OUT/lcd_audio_test" tests/lcd_audio_test.c
 run "LCD: DMA pixel order and bounded sample refill gaps during redraw" "$OUT/lcd_audio_test"
 run "DEAF chord core: CoralFlower chords + theory, strum, auto-bass, CHORD step encoding" sh tests/run_deaf_chord_tests.sh
