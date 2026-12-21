@@ -56,6 +56,30 @@ int main(void)
             ui.home = 0; ui.force = 1; ui_draw(); ui_home_view = 0u;
         }
     }
+    {   uint32_t f;                                  /* CORAL HOME: a CORAL track's HOME is CoralFlower's play screen */
+        int ok;
+        reset();
+        ui.home = 1; ui.force = 1; ui_home_view = 0u;
+        bad += check("CORAL HOME is on for a CORAL track on HOME", coral_home());
+        trk[0].p[P_CHRD] = CH_OFF;
+        bad += check("... and off for CHRD OFF", !coral_home());
+        trk[0].p[P_CHRD] = CH_CORAL; ui.force = 1;
+        for (f = 0; f < 3u; f++) { fm1_ms += 15u; ui_draw(); }
+        keys(1u << key_of_button(1) | 1u << key_of_lower(7));
+        ui.force = 1; ui_draw();
+        { const char *pp = getenv("CORAL_PPM"); if (pp) { FILE *o = fopen(pp, "wb"); uint32_t q; fprintf(o, "P6 240 240 255\n");
+              for (q = 0; q < 240u * 240u; q++) { uint16_t v = (uint16_t)((host_screen[q] >> 8) | (host_screen[q] << 8)); fputc((v >> 11) * 255 / 31, o); fputc(((v >> 5) & 63) * 255 / 63, o); fputc((v & 31) * 255 / 31, o); } fclose(o); } }
+        keys(0);
+        ok = coral_algo_i() == 0u && coral_qnt_ui() == 1u;
+        bad += check("CORAL HOME: defaults are Top + Lock, Quantize Basic", ok);
+        chord_cfg_c = 1u | 1u << 2;                  /* Top, Full */
+        bad += check("CORAL HOME: stored algorithm / quantize read back", coral_algo_i() == 1u && coral_qnt_ui() == 2u);
+        keys(1u << key_of_lower(7));
+        coral_sync(&trk[0], 0);
+        bad += check("CORAL HOME: the engine takes the stored algorithm and quantize", coral[0].cfg.algo == DEAF_ALG_TOP && coral[0].cfg.quantize == DEAF_Q_FULL);
+        keys(0);
+        chord_cfg_c = 0u; ui.home = 0; ui.force = 1; ui_draw();
+    }
     reset();                                         /* SCL CHR: the bottom keys are still in a key (C major), as CoralFlower's */
     trk[0].p[P_SCALE] = 0; trk[0].p[P_ROOT] = 0;
     keys(1u << key_of_lower(5));

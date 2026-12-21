@@ -11,7 +11,7 @@
  * [15][24]: MENU's 1.2 flags SCOPE MIX, STEP PREVIEW ON, CHORD ENTRY ADD (bits 0-2, ui.c ui_prefs2; 0 = the defaults),
  *   1.5 HELP ON (bit 3), 1.5.5 SELECT PAGE (bit 4; 0 = BPM, as before), 1.5.5 SCREEN WAKE PANEL (bit 5; 0 = +MIDI);
  *   1.6.1 2ND CORE ON (bit 7; 0 = OFF, one core, as before);
- * [13][30..31]: DEAF MENU > CHORD STRUM and BASS OCT (seq.c chord_strum_c / chord_bassoct_c; 0 = 40 ms / octave 0)
+ * [13][29..31]: DEAF CORAL HOME (29: algorithm bits 0-1, quantize bits 2-3), MENU > CHORD STRUM and BASS OCT (seq.c chord_strum_c / chord_bassoct_c; 0 = 40 ms / octave 0)
  * [15][13]: the ADPCM engine's favourites (1.8, favorites.c fav_bit: bit k = factory preset k; 0 = none, as before);
  * [15][10]: MENU > ANIM IDLE (1.2, Discussion #135, ui.c ui_idle: bit 0; 0 = off, ANIM as its bit in MENU's flags says);
  * [15][11]: PRESETS > LIST's category (1.2, Discussion #90, ui.c ui_lcat: 0 none = ALL / FAV as favorites.filter says);
@@ -101,6 +101,8 @@ static int settings_import(persist_t *p, int n)
         uint8_t *f = p->favorites.factory[13];
         chord_strum_c = f[30] < 6u ? f[30] : 0u;
         chord_bassoct_c = f[31] < 7u ? f[31] : 0u;
+        chord_cfg_c = (uint8_t)((f[29] & 0x13u) | (f[29] >> 2 & 3u) % 3u << 2);   /* CORAL HOME: algorithm, quantize; bit 4: BUNKER applied */
+
     }
     if (p->panel.magic == PANEL_MAGIC) panel = p->panel;
     return current ? 1 : 2;
@@ -120,5 +122,6 @@ static void settings_export(persist_t *p)
     memcpy(&p->favorites, &favorites, sizeof favorites);
     p->favorites.factory[13][30] = chord_strum_c;      /* DEAF: MENU > CHORD */
     p->favorites.factory[13][31] = chord_bassoct_c;
+    p->favorites.factory[13][29] = chord_cfg_c;
 #endif
 }

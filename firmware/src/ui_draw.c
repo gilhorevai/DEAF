@@ -982,6 +982,24 @@ static void draw_columns(void)
     char val[12];
     const char *unit;
     (void)motion_mask(song.sel, card_mot_mask);       /* (PLAY OFF: no scan) */
+    if (coral_home()) {                                 /* DEAF: CoralFlower's HOME: QUANTIZE KEY SCALE GLIDE */
+        static const char *const QN[3] = {"OFF", "BASIC", "FULL"};
+        const track_t *t = TSEL;
+        const param_desc_t *d;
+        const char *u2;
+        uint32_t q = coral_qnt_ui();
+        draw_column(0, "QUANTIZE", QN[q], "", VAL(0u), -1, ICON_QUANTIZE);
+        d = &TP[P_ROOT];
+        param_format(d, t->p[P_ROOT], val, &u2);
+        draw_column(1, "KEY", val, "", q ? VAL(1u) : T_DIM, RATIO(d, t->p[P_ROOT]), param_icon(d, t->p[P_ROOT]));
+        d = &TP[P_SCALE];
+        param_format(d, t->p[P_SCALE] ? t->p[P_SCALE] : 1, val, &u2);       /* (SCL CHR plays MAJ: CoralFlower's keys are always in a key) */
+        draw_column(2, "SCALE", val, "", q ? VAL(2u) : T_DIM, -1, param_icon(d, t->p[P_SCALE]));
+        d = &TP[P_GLIDE];
+        param_format(d, t->p[P_GLIDE], val, &unit);
+        draw_column(3, "GLIDE", val, unit, VAL(3u), RATIO(d, t->p[P_GLIDE]), param_icon(d, t->p[P_GLIDE]));
+        return;
+    }
     if (ui.home) {
         for (c = 0; c < 4u; c++) {
             int16_t *vp;

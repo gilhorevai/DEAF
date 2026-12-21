@@ -1211,6 +1211,12 @@ static void persist_boot(void)                    /* before settings_init / pane
         int n = st_load(OBJ_SETTINGS, &p, sizeof p);
         if (settings_import(&p, n))
             persist_saved = p;
+        if (!(chord_cfg_c & 0x10u)) {              /* DEAF, the first start (a flash that never held its settings too): the BUNKER look,
+                                                    * once; MENU > DISPLAY > COLOR changes it, and it stays changed */
+            settings.palette = UI_DEFAULT_INDEX;
+            chord_cfg_c |= 0x10u;
+            palette_apply();
+        }
     }
     {   /* projects: fill empty RAM slots from flash, so the slot list is right after power-on */
         uint32_t i;

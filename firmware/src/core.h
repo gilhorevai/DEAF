@@ -402,3 +402,4 @@ struct { uint32_t magic, failed, pending; } bootguard __attribute__((section(".n
 
 /* DEAF MENU > CHORD (seq.c chord_strum_ms / chord_bass_oct; saved by settings_persist.c): the stored codes, 0 = the defaults */
 static uint8_t chord_strum_c, chord_bassoct_c;
+static uint8_t chord_cfg_c;                              /* DEAF CORAL HOME: bits 0-1 the algorithm (ALGO order), bits 2-3 the quantize (0 BASIC, 1 FULL, 2 OFF); 0 = CoralFlower's defaults */

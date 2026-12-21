@@ -1840,7 +1840,12 @@ static void ui_input(void)
     kq |= lay;
     if (!lay && (s = panel_enc(EN_PRESET)) != 0)
         presets_turn(s);
-    if (!lay && (s = panel_enc(EN_ALGO)) != 0)     /* ALGORITHM: the selected track, on every page */
+    if (!lay && (s = panel_enc(EN_ALGO)) != 0 && coral_home()) {   /* DEAF: CoralFlower's ALGORITHM: the chord algorithm */
+        uint32_t a = (uint32_t)clamp((int32_t)coral_algo_i() + (s > 0 ? 1 : -1), 0, 3);
+        chord_cfg_c = (uint8_t)((chord_cfg_c & ~3u) | a);
+        settings_save();
+        ui.force = 1;
+    } else if (!lay && s != 0)                     /* ALGORITHM: the selected track, on every page */
         track_select((uint32_t)clamp((int32_t)song.sel + (s > 0 ? 1 : -1), 0, NTRK - 1));
     if ((s = glo ? sel : panel_enc(EN_SELECT)) != 0) {   /* SELECT knob = global tempo; */
         if (!glo && sel_mode() >= SEL_MODW) {         /* MENU > SELECT MODW / VEL (1.5.6, #84): it plays */
@@ -1887,7 +1892,20 @@ static void ui_input(void)
             ui.hot_col = (uint8_t)k;
             ui.hot_t = 40;
         }
-        if (ui.home) {
+        if (coral_home()) {                             /* DEAF: QUANTIZE (own), KEY SCALE GLIDE (the track's) */
+            if (k == 0u) {
+                uint32_t q = coral_qnt_ui();
+                q = (uint32_t)clamp((int32_t)q + (s > 0 ? 1 : -1), 0, 2);
+                chord_cfg_c = (uint8_t)((chord_cfg_c & ~0x0Cu) | (q == 1u ? 0u : q == 2u ? 1u : 2u) << 2);
+                settings_save();
+            } else {
+                static const uint8_t ID[4] = {0, P_ROOT, P_SCALE, P_GLIDE};
+                int16_t *vp = &TSEL->p[ID[k]];
+                const param_desc_t *d = &TP[ID[k]];
+                *vp = (int16_t)param_turn(d, *vp ? *vp : (ID[k] == P_SCALE ? 1 : 0), accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
+                if (ID[k] != P_GLIDE) settings_save();
+            }
+        } else if (ui.home) {
             int16_t *vp;
             const param_desc_t *d = home_param(k, &vp);
             *vp = (int16_t)param_turn(d, *vp, accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));

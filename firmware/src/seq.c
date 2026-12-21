@@ -791,13 +791,38 @@ static int32_t chord_bass_oct(void)                                      /* stor
     uint32_t c = chord_bassoct_c < 7u ? chord_bassoct_c : 0u;
     return c < 4u ? -(int32_t)c : (int32_t)c - 3;
 }
-static void coral_sync(track_t *t, uint32_t ti)                  /* KEY / SCALE of the track into the engine */
+/* CORAL HOME's two settings (chord_cfg_c): the chord algorithm in CoralFlower's order (Top+Lock, Top, Side+Lock, Side) and
+ * the quantize (Off / Basic / Full). 0 stored = Top+Lock, Basic, as CoralFlower starts */
+static const uint8_t CORAL_ALGO[4] = {DEAF_ALG_TOP_LOCK, DEAF_ALG_TOP, DEAF_ALG_SIDE_LOCK, DEAF_ALG_SIDE};
+static const uint8_t CORAL_QNT[3] = {DEAF_Q_BASIC, DEAF_Q_FULL, DEAF_Q_OFF};
+static uint32_t coral_algo_i(void) { return chord_cfg_c & 3u; }                  /* 0..3 */
+static uint32_t coral_qnt_ui(void)                                               /* 0 OFF, 1 BASIC, 2 FULL */
+{
+    uint32_t s = (chord_cfg_c >> 2) & 3u;
+    return s == 0u ? 1u : s == 1u ? 2u : 0u;
+}
+static void coral_boot(void)
+{
+    uint32_t i;
+    if (coral_ready)
+        return;
+    for (i = 0; i < NTRK; i++) {
+        deaf_chord_cfg_t cfg;
+        deaf_chord_defaults(&cfg);
+        deaf_chord_init(&coral[i], &cfg);
+    }
+    coral_ready = 1;
+}
+static void coral_sync(track_t *t, uint32_t ti)                  /* KEY / SCALE of the track, the algorithm and quantize into the engine */
 {
     deaf_chord_cfg_t cfg = coral[ti].cfg;
+    cfg.algo = CORAL_ALGO[coral_algo_i()];
+    cfg.quantize = CORAL_QNT[((chord_cfg_c >> 2) & 3u) % 3u];
     uint32_t sc = (uint32_t)clamp(t->p[P_SCALE], 0, 15);
     cfg.tonic = (uint8_t)(((uint32_t)t->p[P_ROOT] % 12u + 12u) % 12u);
     cfg.scale = sc ? CORAL_SCALE[sc] : DEAF_SC_MAJOR;            /* CoralFlower's bottom keys are always in a key: SCL CHR plays MAJOR */
-    if (cfg.tonic != coral[ti].cfg.tonic || cfg.scale != coral[ti].cfg.scale)
+    if (cfg.tonic != coral[ti].cfg.tonic || cfg.scale != coral[ti].cfg.scale || cfg.algo != coral[ti].cfg.algo ||
+        cfg.quantize != coral[ti].cfg.quantize)
         deaf_chord_config(&coral[ti], &cfg);
 }
 /* strummed notes wait here until their time (samples), then start: events_block */
@@ -845,14 +870,7 @@ static void coral_key(uint32_t k, track_t *t, int down)
 {
     uint32_t ti = trk_index(t) % NTRK, i, j, mc = trk_midi_ch(ti), vel = kb_vel, voic = (uint32_t)t->p[P_VOIC];
     uint8_t now[DEAF_MAX_NOTES + 2u], add[DEAF_MAX_NOTES + 2u], nn = 0, na = 0;
-    if (!coral_ready) {
-        for (i = 0; i < NTRK; i++) {
-            deaf_chord_cfg_t cfg;
-            deaf_chord_defaults(&cfg);
-            deaf_chord_init(&coral[i], &cfg);
-        }
-        coral_ready = 1;
-    }
+    coral_boot();
     coral_sync(t, ti);
     if (deaf_chord_key(&coral[ti], (int)k, down) && down && coral[ti].out.sounding && !coral[ti].out.single)
     {
