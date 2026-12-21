@@ -1218,6 +1218,7 @@ static void layer_rec(void)
     }
 }
 
+#if !FELUCCA_SAMPLER_ONLY                               /* (the sampler profile draws pigeon_layer_draw's) */
 static void layer_cards(uint32_t l)
 {
     char val[12];
@@ -1279,6 +1280,7 @@ static void layer_cards(uint32_t l)
         ui.page = pg;
     }
 }
+#endif
 
 /* (PIGEON) compact cards leave room for the physical-key shortcut map below */
 #if FELUCCA_SAMPLER_ONLY

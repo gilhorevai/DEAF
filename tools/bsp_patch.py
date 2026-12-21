@@ -4,8 +4,9 @@
 
   bsp_patch.py [OUT]        (default build/bsp)
 
-Copies firmware/bsp/chip and firmware/bsp/boards to OUT and applies firmware/bsp-patches/*.patch (unified diffs,
-paths relative to the bsp root: a/chip/ota.c) in name order. The submodule itself is never written. tools/build.py
+Writes to OUT only the files firmware/bsp-patches/*.patch change (unified diffs, paths relative to the bsp root:
+a/chip/ota.c; applied in name order to the submodule's copy). Only those: a header there and in firmware/bsp/chip
+both would be two files to #pragma once; the patched files' own includes find the rest through the include path. The submodule itself is never written. tools/build.py
 and tests/run_tests.sh put OUT/chip before firmware/bsp/chip, so a patched file wins. Each hunk must match exactly
 (context and removed lines); a patch that does not apply stops the build. docs/DEAF-BSP.md says what each changes.
 """
@@ -63,15 +64,14 @@ def main():
         raise SystemExit("bsp_patch: firmware/bsp is empty (git submodule update --init)")
     if out.exists():
         shutil.rmtree(out)
-    for d in ("chip", "boards"):
-        shutil.copytree(bsp / d, out / d)
     for p in sorted((ROOT / "firmware" / "bsp-patches").glob("*.patch")):
         diff = p.read_text(encoding="utf-8").replace("\r\n", "\n")
         files = re.findall(r"^\+\+\+ b/(\S+)", diff, re.M)
         parts = re.split(r"^(?=--- a/)", diff, flags=re.M)
         for f, part in zip(files, [x for x in parts if x.startswith("--- a/")]):
             target = out / f
-            text = target.read_text(encoding="utf-8").replace("\r\n", "\n")
+            text = (target if target.exists() else bsp / f).read_text(encoding="utf-8").replace("\r\n", "\n")
+            target.parent.mkdir(parents=True, exist_ok=True)
             with open(target, "w", encoding="utf-8", newline="\n") as fo:   # (LF on every OS)
                 fo.write(apply(text, part, f"{p.name} {f}"))
         print(f"bsp_patch: {p.name}: {', '.join(files)}")

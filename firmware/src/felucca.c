@@ -59,6 +59,9 @@
 #if FELUCCA_OTA && !FELUCCA_FLASH
 #error "FELUCCA_OTA needs FELUCCA_FLASH"
 #endif
+#if defined FELUCCA_USB_SAMPLE && FELUCCA_USB_SAMPLE
+#error "FELUCCA_USB_SAMPLE: PIGEON's USB sampler is not ported to felucca-bsp 1.8.5 yet (docs/DEAF-PHASE1.md)"
+#endif
 
 /* ------------------------------------------------------------- HAL --- */
 #include <stdint.h>

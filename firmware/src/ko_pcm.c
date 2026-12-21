@@ -11,7 +11,7 @@
 #define KO_PCM_TAIL 192u
 typedef struct { int16_t tail[NVOICE][KO_PCM_TAIL]; } ko_pcm_first_t;
 static struct {
-    volatile uint32_t frame[2], want, bridge_pos;   /* (read only by eng_slice's compressed paths: never taken) */
+    volatile uint32_t frame[2], want, bridge_pos, epoch;   /* (read only by eng_slice's compressed paths: never taken) */
 } ko_pcm[KO_PCM_VOICES];
 static uint32_t ko_pcm_underruns, ko_pcm_errors, ko_pcm_reused;   /* (MAINT's counters: stay 0) */
 /* Passive wall-time diagnostics (MAINT); includes time spent in audio interrupts. */

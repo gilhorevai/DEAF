@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
+/* From PIGEON (https://github.com/TheShrimpBlimp/pigeon), by The Shrimp Blimp and contributors; DEAF changes noted inline. */
 /* KO metadata belongs to its sample slots, not to projects. No engine/parameter IDs added.
  * Main-loop edits publish an entire table with one byte; audio never reads a partial edit. */
 #define KO_VIEW_COUNT (33u+FELUCCA_USB_SAMPLE+FELUCCA_KO_MAINT)
@@ -169,7 +170,7 @@ static uint32_t ko_sync_step(uint32_t base,uint32_t native,uint32_t samples,uint
     return (uint32_t)(((uint64_t)base*ratio)>>16);
 }
 
-#if FELUCCA_USB_SAMPLE
+#if FELUCCA_KO_STORAGE   /* (DEAF: the bank's tools use it without FELUCCA_USB_SAMPLE too) */
 /* State in the pool: leave interrupt-side RAM headroom intact. */
 static struct {
  uint32_t state,error,start,capacity,written,fill,samples,ui_second,trim_a,trim_b,limit;
