@@ -3,6 +3,13 @@
 Felucca is Leo Kuroshita's ([@kurogedelic](https://github.com/kurogedelic), [Hügelton Instruments](https://hugelton.com)). It uses and
 thanks the work below; each keeps its own licence (see [LICENSE](LICENSE), [LICENSING.md](LICENSING.md) and [LICENSES/](LICENSES/)).
 
+DEAF is built on Felucca and brings PIGEON's sampler to it; the credits below are Felucca's and PIGEON's, kept as they are.
+
+- **[PIGEON](https://github.com/TheShrimpBlimp/pigeon)** by The Shrimp Blimp and contributors (GPL-3.0-only): DEAF's
+  sampler (`firmware/src/ko*`, the bank tools, the screen reader, their tests); its boot stub from the ChoralRoot FM-1
+  contributors; its record view after [VoltViz](https://github.com/sanderdw/voltviz) by sanderdw ([MIT](LICENSES/MIT-VoltViz.txt));
+  the sampler font Little Character Regular by S M Astrid Bin ([SIL OFL 1.1](LICENSES/LittleCharacter-OFL.txt)).
+  PIGEON's logo (Dendy0097) and splash art are not part of DEAF.
 - **[Hügelton Instruments](https://hugelton.com)** (Leo Kuroshita, [@kurogedelic](https://github.com/kurogedelic)):
   Felucca itself; the DRUM voices and kits; the Hügelton Sample
   Pack (the drum samples, CC0 1.0); the [Fukiai](https://github.com/hugelton/Fukiai) icon

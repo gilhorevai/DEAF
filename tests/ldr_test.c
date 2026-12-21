@@ -75,12 +75,13 @@ static void ota_frame_done(void) { rx_full = 0; }
 static uint32_t ota_now_ms(void) { return now_ms; }
 static void ota_idle(void) { now_ms++; }
 static int ota_erase(uint32_t off) { (void)off; return -1; }
-static int ota_prog(uint32_t off, const void *p, uint32_t n) { (void)off; (void)p; (void)n; return -1; }
+static int ota_prog(uint32_t off, const void *p, uint32_t n) { if (off < 0xE0000u || off+n > 0xE5000u) return -1; memcpy(nor+off,p,n); return 0; }
 static int ota_fread(uint32_t off, void *p, uint32_t n) { memcpy(p, nor + off, n); return 0; }
 static void ota_show(uint32_t step, int32_t code) { (void)step; (void)code; }
 static void ota_commit(const uint8_t *parm) { (void)parm; }
-#include "../firmware/bsp/chip/ota.c"
+#include "ota.c"     /* (DEAF: build/bsp/chip/ota.c, felucca-bsp's with firmware/bsp-patches: run_tests.sh HALI) */
 
+static void (*flash_audit)(uint32_t) = NULL;
 static int ldr_fread(uint32_t off, void *p, uint32_t n) { memcpy(p, nor + off, n); return 0; }
 static int ldr_erase(uint32_t off)
 {
@@ -88,6 +89,7 @@ static int ldr_erase(uint32_t off)
     if (off < 0x4000u) { printf("ERASE IN THE HEAD %#x\n", off); exit(1); }
     erases++;
     memset(nor + off, 0xFF, 0x1000);
+    if (flash_audit) flash_audit(off | 1u);
     return 0;
 }
 static int ldr_prog(uint32_t off, const void *p, uint32_t n)
@@ -96,6 +98,7 @@ static int ldr_prog(uint32_t off, const void *p, uint32_t n)
     uint32_t i;
     if (off < 0x4000u || off + n > 0x93000u || ((off & 0xFFu) + n) > 256u) bad_range++;
     for (i = 0; i < n; i++) nor[off + i] &= s[i];
+    if (flash_audit) flash_audit(off);
     return 0;
 }
 static void ldr_record_clear(void) { record_cleared++; }
@@ -161,7 +164,9 @@ static int check(const char *what, int ok) { printf("%-56s %s\n", what, ok ? "ok
 int main(int argc, char **argv)
 {
     size_t olen;
-    static uint8_t user[0x1000];
+    static uint8_t user[0x1000], reclaimed[KO_APP_DATA_HI-KO_APP_HI], top[KO_TOP_HI-KO_TOP_LO], extra[KO_EXTRA_HI-KO_GROW_LO];
+    int expanded = argc > 3 && !strcmp(argv[3], "ko-storage");
+    int extra_pool=0;
     uint8_t *old, head[0x4000];
     uint32_t ofo, nfo, i;
     int bad = 0, rc;
@@ -175,6 +180,22 @@ int main(int argc, char **argv)
     memset(nor, 0xFF, sizeof nor);
     memcpy(nor, old + ofo, 0x93000);
     memcpy(head, nor, sizeof head);
+    /* The general host suite exercises whichever package was built. Detect
+     * its declared layout so preserved sample extents are not mistaken for
+     * application bytes. An explicit argument still requires that profile. */
+    if (argc <= 3) {
+        uint32_t key; uint8_t descriptor[32];
+        ldr_chip_key(&key);
+        memcpy(descriptor,logical+nfo+LDR_APP_LO+KO_LAYOUT_ENTRY,32);
+        ldr_sfc(descriptor,32,KO_LAYOUT_ENTRY,key);
+        expanded = ota_memeq(descriptor+16,(const uint8_t *)KO_LAYOUT_NAME,8);
+    }
+    {
+        uint32_t key;uint8_t descriptor[32];ldr_chip_key(&key);
+        memcpy(descriptor,logical+nfo+LDR_APP_LO+KO_EXTRA_ENTRY,32);
+        ldr_sfc(descriptor,32,KO_EXTRA_ENTRY,key);
+        extra_pool=ota_memeq(descriptor+16,(const uint8_t *)KO_EXTRA_NAME,8);
+    }
     {
         uint8_t r[112] = {0};
         r[2] = 0x0D; r[3] = 0x5A; r[4] = 0x01; r[5] = 0x5A; r[6] = 0x41; r[7] = 0x54;
@@ -212,6 +233,24 @@ int main(int argc, char **argv)
         logical[at] ^= 0x01;
         requests = 0;
     }
+    if (expanded) {
+        uint32_t key; uint8_t descriptor[32];
+        ldr_chip_key(&key);
+        memcpy(descriptor,logical+nfo+LDR_APP_LO+KO_LAYOUT_ENTRY,32);
+        ldr_sfc(descriptor,32,KO_LAYOUT_ENTRY,key);
+        bad+=check("expanded package advertises checked KO layout",ota_memeq(descriptor+16,(const uint8_t *)KO_LAYOUT_NAME,8)&&
+            ota_rd32(descriptor+4)==KO_APP_HI&&ota_rd32(descriptor+8)==sizeof reclaimed);
+        for(i=0;i<sizeof reclaimed;i++) reclaimed[i]=(uint8_t)(i*13u+1u);
+        for(i=0;i<sizeof top;i++) top[i]=(uint8_t)(i*11u+3u);
+        /* Sample bytes that resemble a valid update record must survive cleanup. */
+        memcpy(top+0xF00,nor+0xE4F00,112);
+        memcpy(nor+KO_APP_HI,reclaimed,sizeof reclaimed);
+        memcpy(nor+KO_TOP_LO,top,sizeof top);
+        if(extra_pool) {
+            for(i=0;i<sizeof extra;i++)extra[i]=(uint8_t)(i*17u+9u);
+            memcpy(nor+KO_GROW_LO,extra,sizeof extra);
+        }
+    }
     /* a sector that comes in different the second time (a transfer error after the check) is read again */
     flip_addr = nfo + 0x20000u; flip_on = 2; flip_seen = 0;
     rc = ldr_session();
@@ -219,7 +258,12 @@ int main(int argc, char **argv)
     bad += check("install completes (flash.bin exactly the app area, 0x93000)", rc == 0);
     bad += check("a sector changed in transfer after the check is read again", flip_seen == 3);
     flip_addr = 0xFFFFFFFFu;
-    bad += check("app area == the new package's flash.bin", !memcmp(nor + 0x4000, logical + nfo + 0x4000, 0x93000 - 0x4000));
+    bad += check("app area and every reserved sample extent match",
+        !memcmp(nor+0x4000,logical+nfo+0x4000,(extra_pool?KO_GROW_LO:expanded?KO_APP_HI:0x93000)-0x4000) &&
+        (!extra_pool || (!memcmp(nor+KO_GROW_LO,extra,sizeof extra) &&
+          !memcmp(nor+KO_EXTRA_HI,logical+nfo+KO_EXTRA_HI,KO_APP_HI-KO_EXTRA_HI))) &&
+        (!expanded || (!memcmp(nor+KO_APP_DATA_HI,logical+nfo+KO_APP_DATA_HI,0x93000-KO_APP_DATA_HI) &&
+          !memcmp(nor+KO_APP_HI,reclaimed,sizeof reclaimed) && !memcmp(nor+KO_TOP_LO,top,sizeof top))));
     bad += check("flash head [0, 0x4000) untouched", !memcmp(nor, head, sizeof head));
     bad += check("finish asked (0xF0000000)", f0_asked >= 1);
     bad += check("update records cleared (RAM + flash 0xE4F00, the stock firmware's 0xE8F00)",
@@ -230,6 +274,15 @@ int main(int argc, char **argv)
     erases = 0; requests = 0;
     rc = ldr_session();
     bad += check("re-run with the same package erases nothing", rc == 0 && erases == 0);
+    if (expanded) {
+        uint8_t *next=logical; size_t next_len=logical_len;
+        ota_wr32(nor+0xA0000,KO_BANK_MAGIC);
+        logical=old; logical_len=olen; erases=0;
+        rc=ldr_session();
+        bad+=check("standard downgrade with active bank refused before erase",rc==-15&&erases==0&&
+            !memcmp(nor+KO_APP_HI,reclaimed,sizeof reclaimed)&&!memcmp(nor+KO_TOP_LO,top,sizeof top));
+        logical=next; logical_len=next_len;
+    }
     /* a package for another chip key is refused before any erase */
     {
         uint8_t save = logical[nfo + 0x4000 + 5];

@@ -1,11 +1,29 @@
-# Felucca licensing
+# DEAF licensing
 
-Felucca is free software, licensed under the GNU General Public License, version 3 only
-(`GPL-3.0-only`, full text in `LICENSE`). That covers the code and its own assets. A few
-bundled or ported parts keep their own licences; they are listed below, and their licence
-texts are in `LICENSES/`.
+DEAF is free software, licensed under the GNU General Public License, version 3 only (`GPL-3.0-only`, full text in
+`LICENSE`). It is built on Felucca 1.8.5 by Hügelton Instruments and brings forward the sampler of PIGEON (a Felucca
+1.5.1 derivative by The Shrimp Blimp and contributors). Original copyright and license notices remain intact. A few
+bundled or ported parts keep their own licences; they are listed below, and their licence texts are in `LICENSES/`.
 
-Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments
+Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments (Felucca)
+
+## PIGEON's sampler
+
+The sampler code (`firmware/src/ko*.c`, `ko*.h`, `usb_sample_*.h`, `announce.c`, `pigeon_reader.c`,
+`firmware/hal/ko_layout.h`, `firmware/hal/fm1_web_sample.h`, its changes across the Felucca sources, `tools/ko_bank.py`,
+`tools/ko_codec_host.py`, `tools/pigeon_*.py`, and its tests in `tests/`) comes from PIGEON
+(<https://github.com/TheShrimpBlimp/pigeon>), directed and maintained by The Shrimp Blimp with human contributors,
+GPL-3.0-only. PIGEON's authors keep their copyrights. PIGEON's project statement: AI was used for menial coding; all
+its assets, direction, conceptualization and thought are human. The boot stub (`firmware/stub/`) is from the ChoralRoot
+FM-1 contributors via PIGEON, GPL-3.0-only.
+
+DEAF does **not** use PIGEON's name or logo for itself: PIGEON's logo (by Dendy0097) and its splash art are not part
+of DEAF. DEAF does not bundle PIGEON's MP3 decoder (libmad): DEAF's samples are IMA ADPCM only.
+
+The sampler UI font is Little Character Regular by S M Astrid Bin (Disastrid), copyright May 2025, SIL OFL 1.1 (as
+PIGEON uses it): `assets/fonts/LittleCharacterRegular.ttf`, `assets/fonts/LittleCharacter-OFL.txt`,
+`LICENSES/LittleCharacter-OFL.txt`. The record-view geometry of the
+sampler UI follows VoltViz (MIT, `LICENSES/MIT-VoltViz.txt`).
 
 ## What is GPL-3.0-only
 
@@ -45,13 +63,13 @@ MPL-2.0 too: a port of charlesvestal's fm1-base (<https://github.com/charlesvest
 `lib/touch.c`, MPL-2.0). The firmware built with them is GPL-3.0-only as a whole; the MPL files stay MPL-2.0, and
 their source is part of Felucca's complete source as the engines' is.
 
-You may use, study, change and share Felucca under the GPL. If you distribute Felucca, or
+You may use, study, change and share DEAF under the GPL. If you distribute DEAF, or
 firmware derived from it, you must also give your recipients its complete corresponding
-source under the same licence. That includes devices that ship with modified Felucca inside.
+source under the same licence. That includes devices that ship with modified DEAF inside.
 
-## Hügelton Instruments' own work
+## Inherited Hügelton Instruments work
 
-All by Hügelton Instruments (Leo Kuroshita), in this tree:
+The following foundation material remains credited to Hügelton Instruments (Leo Kuroshita):
 
 | What | Licence | Where |
 | --- | --- | --- |
@@ -66,7 +84,6 @@ All by Hügelton Instruments (Leo Kuroshita), in this tree:
 
 | What | Licence | Where |
 | --- | --- | --- |
-| Inter Tight font by The Inter Project Authors: the UI text, rasterised into the firmware at build time (`tools/gen_aa_font.py`; the generated tables are not offered as a font, and the font declares no Reserved Font Name) | SIL OFL 1.1 | `assets/fonts/InterTight[wght].ttf`, `LICENSES/OFL-InterTight.txt` (also `assets/fonts/OFL.txt`) |
 | Instrument samples (Versilian Studios VSCO-2 Community Edition, VCSL): the SAMPLE sets, also the SLICE engine's PIANO (the PIANO set's middle C) | CC0 1.0 | `assets/samples-cc0/`, provenance in `ATTRIBUTION.txt` there |
 | DaisySP by Electrosmith, Corp and Emilie Gillet (<https://github.com/electro-smith/DaisySP>): the PHYS engine's modal and string models and the resonator, ported to fixed point | MIT | `firmware/src/phys_dsp.c`, `LICENSES/MIT-DaisySP.txt` |
 | Rings by Emilie Gillet (<https://github.com/pichenettes/eurorack>): the PHYS engine's sympathetic strings, ported to fixed point | MIT | `firmware/src/phys_symp.c`, `LICENSES/MIT-Rings.txt` |
@@ -127,3 +144,32 @@ by those owners.
 ## Radio
 
 Felucca never enables the Bluetooth / Wi-Fi radio of the hardware.
+
+## Little Character display font
+
+PIGEON uses Little Character Regular by S M Astrid Bin, copyright May 2025,
+under the SIL Open Font License 1.1. The unmodified font is vendored at
+`assets/fonts/LittleCharacterRegular.ttf`; its original license is in
+`assets/fonts/LittleCharacter-OFL.txt` and `LICENSES/LittleCharacter-OFL.txt`.
+Source: https://github.com/disastrid/LittleCharacter . The firmware embeds
+rasterized glyphs generated from this font.
+
+## Browser sample encoder
+
+The PIGEON sample GUI bundles lamejs 1.2.1, Alex Zhukov's JavaScript port of
+LAME, under LGPL-3.0. Its readable runtime at `web/pigeon/vendor/lame.js` is
+modified only to set the output sample rate explicitly. Original corresponding
+source, attribution, and LGPL/GPL texts are shipped in that directory and with
+the generated website. See [encoder provenance](web/pigeon/vendor/README.md).
+This browser dependency is separate from the firmware image.
+
+## ChoralRoot recovery and installer safeguards
+
+PIGEON's boot stub (`firmware/stub/`), commit-marker packing, commit-last loader
+ordering, staged-loader retention, and installer source-firmware classification
+are adapted from [ChoralRoot FM-1](https://github.com/Quixotic7/ChoralRootFM1)
+by Quixotic7 and the ChoralRoot FM-1 contributors, under GPL-3.0-only.
+Reference revision: `aa5875af20e3046ee161f988c5d91d3ae66d0c74`.
+Their copyright notices are retained. PIGEON uses its own KOPOOL2 flash layout;
+see [recovery details](docs/PIGEON_RECOVERY.md). The linked Felucca and ChoralRoot
+credits in the tools follow ChoralRoot's explicit foundation attribution.

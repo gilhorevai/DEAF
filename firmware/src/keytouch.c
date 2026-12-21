@@ -54,9 +54,14 @@ static void kt_set(int on)
 }
 
 /* the main loop, every pass: the readings on or off, and every 5 ms the pressures */
+#if FELUCCA_AT
+#define KT_SENS(t) (trk[t].p[P_ATSNS])
+#else
+#define KT_SENS(t) 0               /* DEAF sampler profile: no AFTERTOUCH parameters (core.h FELUCCA_AT) */
+#endif
 static void kt_poll(uint32_t now)
 {
-    uint32_t k, want = trk[song.sel].p[P_ATSNS] > 0, ch = 0;
+    uint32_t k, want = KT_SENS(song.sel) > 0, ch = 0;
     for (k = 0; k < KT_ROWKEYS && !want; k++)
         want = kt_p[k] != 0;
     kt_set((int)want);
@@ -65,7 +70,7 @@ static void kt_poll(uint32_t now)
     kt_ms = now;
     for (k = 0; k < KT_ROWKEYS; k++) {
         uint32_t t = kb_trk[k] % NTRK, d;
-        int32_t s = trk[t].p[P_ATSNS], d16, lean, x, p;
+        int32_t s = KT_SENS(t), d16, lean, x, p;
         if (!((fm1_in.notes >> k) & 1u) || !kt_dn[k] || !kb_chn[k] || !s) {
             if (!((fm1_in.notes >> k) & 1u))
                 kt_dn[k] = 0;

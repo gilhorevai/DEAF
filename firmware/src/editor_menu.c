@@ -17,6 +17,17 @@
  * unit "ct"), the only one so far. 1.5.5: T1..T4 CHANNEL (26..29), MIDI IN TRACK's channels, the project's as MIDI IN (rc 0) */
 enum { ED_MENU_DESC = 72, ED_MENU_SET };
 enum { EDM_ENUM, EDM_INT };                            /* kind: names follow; or a unit (none yet) */
+#if FELUCCA_SAMPLER_ONLY
+static const uint8_t ED_MENU[][2] = {
+    {MI_ANIM,3},{MI_LEDS,4},{MI_HOLD,5},{MI_BPMLOCK,8},{MI_LOWCUT,9},{MI_USB,10},
+    {MI_CLICK,12},{MI_CLKLVL,13},{MI_COUNTIN,14},{MI_RESTORE,15},{MI_SCROFF,17},
+    {MI_MIDIIN,21},{MI_TUNE,22},
+    {MI_TCH1,26},{MI_TCH2,27},{MI_TCH3,28},{MI_MFOLLOW,30},{MI_SCRWAKE,31},   /* (DEAF: 1.8.5's editor ids) */
+#if FELUCCA_CPU2
+    {MI_CPU2,32},
+#endif
+};
+#else
 static const uint8_t ED_MENU[][2] = {
     {MI_COLOR, 0}, {MI_STYLE, 1}, {MI_LARGE, 2}, {MI_ANIM, 3}, {MI_LEDS, 4}, {MI_HOLD, 5}, {MI_ACCEL, 6},
     {MI_LATCH, 7}, {MI_BPMLOCK, 8}, {MI_LOWCUT, 9}, {MI_USB, 10}, {MI_SERIAL, 11},
@@ -41,6 +52,7 @@ static const uint8_t ED_MENU[][2] = {
                                                         * SYSTEM, from the next power-on (a FELUCCA_CPU2=0 build: 0..31) */
 #endif
 };
+#endif
 #define ED_MENU_N NELEM(ED_MENU)
 
 /* rc as UI_SET: 0 applied and saved, 3 applied in RAM only (no flash, a failed write), 4 queued until STOP */

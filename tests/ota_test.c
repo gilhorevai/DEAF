@@ -114,7 +114,7 @@ static int ota_fread(uint32_t off, void *dst, uint32_t n) { memcpy(dst, nor + of
 static void ota_show(uint32_t step, int32_t code) { if (step == 9) last_code = code; }
 static void ota_commit(const uint8_t *parm) { committed = 1; memcpy(committed_parm, parm, 112); }
 
-#include "../firmware/bsp/chip/ota.c"
+#include "ota.c"     /* (DEAF: build/bsp/chip/ota.c, felucca-bsp's with firmware/bsp-patches: run_tests.sh HALI) */
 
 static uint32_t ota_body_off(void)                  /* ota.bin data + 0x20 in the logical image */
 {
@@ -220,8 +220,8 @@ int main(int argc, char **argv)
                      (p[6] | p[7] << 8) == 0x5441 && ota_rd32(p + 72) == 0xE0000);
         bad += check("nothing written outside 0xE0000..0xE4FFF", bad_erase == 0);
     }
-    /* boot cleanup erases it */
-    bad += check("boot cleanup erases the area", ota_boot_cleanup() == 1 && area_erased());
+    /* A valid staged loader survives for cold-boot rescue; only its record goes. */
+    bad += check("boot cleanup retains the staged loader", ota_boot_cleanup() == 2 && ota_staged() != 0);
     bad += check("second boot: nothing to do", ota_boot_cleanup() == 0);
 
     /* 1.6.1: another board's package (flash.bin not this board's app area size): refused in step 1, nothing erased */

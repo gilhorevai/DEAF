@@ -324,6 +324,27 @@ static void head_group(void)
 }
 static void draw_head(void)
 {
+#if FELUCCA_SAMPLER_ONLY
+    char phrase[3], tempo[12];int has_phrase=head_slot(phrase);
+    uint32_t signature=(uint32_t)midi_lit(song.sel)*17171u+song.sel*13131u+song.playing*3u+song.rec*7u+(uint32_t)song.g[G_BPM]*101u+
+        (uint32_t)batt_shown()*7777u+(has_phrase?str_hash(11u,phrase):0u)+
+        (ui.msg_t?str_hash(7u,ui.msg):ui.layer*7919u)+seq_counting()*17u;
+    if(!ui.force && signature==ui.head_sig)return;
+    ui.head_sig=signature;
+    cv_begin(240,H_HEAD,T_BG);
+    if(ui.msg_t)cv_text_fit(8,5,&AF_S,ui.msg,T_THEME,T_BG,204);
+    else if(ui.layer)cv_text_fit(8,5,&AF_S,layer_head(),T_THEME,T_BG,204);
+    else {
+        cv_text(8,5,&AF_S,song.sel==1?"KIT":song.sel==2?"S2":"S1",midi_lit(song.sel)?T_ACCENT:T_THEME);
+        if(has_phrase)cv_text(34,5,&AF_S,phrase,T_MID);
+        cv_text(64,5,&AF_S,seq_counting()?"COUNT":(song.rec&(1u<<song.sel))?song.playing?"REC":"ARMED":song.playing?"PLAY":"STOP",T_THEME);
+        fmt_int(tempo,song.g[G_BPM]);cv_text(124,5,&AF_S,tempo,T_THEME);cv_text(151,5,&AF_S,"BPM",T_MID);
+        if(ui_prefs&PREF_BPM_LOCK)cv_text(180,5,&AF_S,"L",T_MID);
+    }
+    draw_battery(HEAD_BAT_X);cv_rect(8,H_HEAD-1,224,1,T_MID);cv_blit(0,Y_HEAD);
+    return;
+#endif
+
     static int16_t metro_x = -1;                       /* the metronome's ink as drawn (-1: hidden), its beat */
     static int8_t metro_beat;
     char b[16];
@@ -963,6 +984,7 @@ static void draw_foot(void)
     cv_blit(0, Y_FOOT);
 }
 /* the EDIT layer's cards (ui_layer.c): ENG (the engine), No. (its sounds: KNOB 2's list), FAV, an empty card */
+#if !FELUCCA_SAMPLER_ONLY
 static void engine_columns(void)
 {
     uint32_t total, cur = eng_list_pos(&total), e = TSEL->eng_req % NENGINES;
@@ -976,14 +998,28 @@ static void engine_columns(void)
     draw_column(2, "FAV", preset_favorite() ? "ON" : "OFF", "", VAL(2u), -1, ICON_X_STAR);
     draw_column(3, "", "", "", T_THEME, -1, ICON_NONE);
 }
+#endif
 static void draw_columns(void)
 {
+#if FELUCCA_SAMPLER_ONLY
+    /* Only scale/chord and sequencer-tool quick layers use parameter cards. */
+    const page_t *pg=page_over;
+    for(uint32_t c=0;c<4;c++) {
+        if(!pg) {draw_column(c,"","","",T_DIM,-1,ICON_NONE);continue;}
+        uint32_t id=pg->id[c];char val[12];const char *unit;
+        const param_desc_t *desc=&TP[id];
+        param_format(desc,TSEL->p[id],val,&unit);
+        draw_column(c,desc->label,val,unit,VAL(c),RATIO(desc,TSEL->p[id]),param_icon(desc,TSEL->p[id]));
+    }
+#else
+
     uint32_t c;
     char val[12];
     const char *unit;
     (void)motion_mask(song.sel, card_mot_mask);       /* (PLAY OFF: no scan) */
     if (ui.home) {
         for (c = 0; c < 4u; c++) {
+            if(home_levels() && c>=UI_TRACK_COUNT){draw_column(c,"","","",T_DIM,-1,ICON_NONE);continue;}
             int16_t *vp;
             const param_desc_t *d = home_param(c, &vp);
             param_format(d, *vp, val, &unit);
@@ -1160,7 +1196,7 @@ static void draw_columns(void)
         draw_act_column(3, "SAVE", T_THEME, ICON_AUTO);
         return;
     }
-#if FELUCCA_SLICE
+#if FELUCCA_SLICE && !FELUCCA_SAMPLER_ONLY
     if (cur_page()->graph == GR_SLICES) {                /* SLICE POS, then SPLIT JOIN (ui_slice.c) */
         uint32_t n = slice_count(), j = slice_sel(), src, div, ok = slice_src(&src, &div) && src;
         char u[8];
@@ -1338,11 +1374,13 @@ static void draw_columns(void)
         param_format(d, *vp, val, &unit);
         card_mot_of(vp);                                /* (a global: never) */
         card_span_of(d);
+#if FELUCCA_AT
         if (vp == &TSEL->p[P_ATDST]) {                  /* AFTERTOUCH's DEST: as MOD's (the engine's names) */
             card_span_by(span_mod_dst, TSEL, 0, MD_N - 1, 0);
             draw_column(c, d->label, mod_dst_name(TSEL, *vp), "", *vp ? VAL(c) : T_DIM, -1, mod_dst_icon(TSEL, *vp));
             continue;
         }
+#endif
         if (vp == &TSEL->p[P_LRATE] && TSEL->p[P_LSYNC]) {   /* LFO 2 SYNC on: RATE does nothing, DIM (1.2) */
             draw_column(c, d->label, val, unit, T_DIM, RATIO(d, *vp), param_icon(d, *vp));
             continue;
@@ -1350,6 +1388,8 @@ static void draw_columns(void)
         draw_column(c, d->label, val, unit, VAL(c), d->fmt == F_ENUM && d->max < 2 ? -1 : RATIO(d, enum_rank(d, *vp)),
                     param_icon(d, *vp));
     }
+
+#endif
 }
 
 
@@ -1365,6 +1405,7 @@ static void draw_columns(void)
 #define SPL_X0 ((240u - SPL_SQ) / 2u)               /* its top-left on the screen (x and y) */
 #define SPL_PAD 16                                  /* the text's inset: left (its ink), top and bottom (the capitals) */
 #define SPL_PITCH 20                                /* line to line */
+/* TODO(DEAF phase 3): the DEAF stencil splash (PIGEON's brand_splash.h logo art is not carried over) */
 static const char *const SPLASH_LINES[] = {"DEAF", FELUCCA_VERSION, "built on Felucca", "with community"};
 /* a band of two lines, h tall, at y on the screen: the first line's top at ly; the two lines' capitals declared
  * against al0..al1 (mode: AL_V the band centred there, AL_B the last baseline on al1) */
@@ -1447,7 +1488,7 @@ static void draw_countin(void)
             cv_rrect(x, 0, 48, CI_H, 8, T_RULE, T_BG);
             cv_rrect(x + 1, 1, 46, CI_H - 2, 7, T_BG, T_RULE);
         } else
-            cv_rrect(x, 0, 48, CI_H, 8, fill, T_BG);
+            cv_rrect(x, 0, 48, CI_H, FELUCCA_SAMPLER_ONLY?0:8, fill, T_BG);
         GFX_HOOK_ALIGN(x, 0, x + 48, CI_H, AL_HV, "count-in beat centred in its cell");
         cv_text_in(x, CAP_IN(L, CI_H), 48, &AF_L, d, now ? T_INK : gone ? T_DIM : T_TEXT, fill);
     }
@@ -1562,6 +1603,22 @@ static void confirm_text(char *a, char *b)
 }
 static void draw_confirm(void)
 {
+#if FELUCCA_SAMPLER_ONLY
+    char question[24],detail[24];confirm_text(question,detail);
+    lcd_fill(0,H_HEAD,240,240-H_HEAD,T_BG);ui.head_sig=~0u;
+    cv_begin(DLG_W,DLG_H,T_BG);
+    cv_rect(0,0,DLG_W,1,T_MID);cv_rect(0,DLG_H-1,DLG_W,1,T_MID);
+    cv_rect(0,0,1,DLG_H,T_MID);cv_rect(DLG_W-1,0,1,DLG_H,T_MID);
+    cv_text(8,7,&AF_S,"CONFIRM",T_MID);
+    const aafont_t *face=text_w(&AF_M,question)<=DLG_W-16?&AF_M:&AF_S;
+    cv_text_in(8,30,DLG_W-16,face,question,T_THEME,T_BG);
+    cv_text_in(8,57,DLG_W-16,&AF_S,detail,T_MID,T_BG);
+    cv_rect(10,84,90,26,T_SURF);cv_rect(108,84,90,26,T_THEME);
+    cv_text_in(10,90,90,&AF_S,"OCT- NO",T_THEME,T_SURF);
+    cv_text_in(108,90,90,&AF_S,"OCT+ YES",T_BG,T_THEME);
+    cv_blit(DLG_X,DLG_Y);return;
+#endif
+
     char a[24], b[24];
     const aafont_t *tf = &AF_M;
     confirm_text(a, b);
@@ -1600,6 +1657,9 @@ static void draw_confirm(void)
 /* the stored STYLE (ui_style: the menu, a settings import, a restore) into gfx.c's copy: the tokens again, all redrawn */
 static void style_apply(void)
 {
+#if FELUCCA_SAMPLER_ONLY
+    ui_style=ST_FLAT;
+#endif
     if (ui_style > ST_LINE)                             /* 2, the retired PIXEL: LINE; unknown: FLAT */
         ui_style = ui_style == 2u ? ST_LINE : ST_FLAT;
     if (ux.style != ui_style) {
@@ -1610,6 +1670,9 @@ static void style_apply(void)
 }
 
 static void ui_draw_page(uint32_t counting);
+#if FELUCCA_KO
+#include "ko_ui.c"
+#endif
 static void ui_draw(void)
 {
     static uint8_t counting;
@@ -1619,6 +1682,10 @@ static void ui_draw(void)
         counting = (uint8_t)seq_counting();
         ui.force = 1;
     }
+#if PIGEON_READER
+    /* The reader remains useful when the physical screen is asleep. */
+    pigeon_reader_frame(fm1_ms);
+#endif
     if (!scr_frame())                                   /* MENU > SCREEN OFF: dark (or waking), nothing drawn */
         return;
     ui_draw_page(counting);
@@ -1626,6 +1693,10 @@ static void ui_draw(void)
 }
 static void ui_draw_page(uint32_t counting)
 {
+    pigeon_ui_guard();
+#if FELUCCA_KO
+    if (!ko_home() || ui.uboot || counting) ko_ui_invalidate();
+#endif
     if (ui.uboot) {
         draw_uboot();
         draw_head();
@@ -1670,6 +1741,13 @@ static void ui_draw_page(uint32_t counting)
         ui.force = 0;
         return;
     }
+#if FELUCCA_KO
+    if (ko_home()) { ko_draw(); return; }
+    ko_ui_invalidate();
+#endif
+#if FELUCCA_SAMPLER_ONLY
+    ko_draw(); /* No generic renderer exists as a PIGEON fallback. */
+#else
     if (!ui.home && !page_visible(ui.page)) {          /* an OP page of a track that is not DIGITAL (without
                                                          * FELUCCA_FM4: any track): EDIT 1 */
         ui.page = (uint8_t)page_first(FAM_EDIT);
@@ -1698,4 +1776,5 @@ static void ui_draw_page(uint32_t counting)
     felucca_dbg.stage = 6;
     draw_foot();
     ui.force = 0;
+#endif
 }

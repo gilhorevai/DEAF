@@ -1,7 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
 /* Felucca quick layers: while a page button is held, the keys and KNOB 1..4
- * are its shortcuts and its map shows over the page. One table (LAYERS) drives the gesture, the keys, the knobs,
+ * are its shortcuts and its map shows over the page.
+ * DEAF: in the sampler profile (from PIGEON) only GLO (mixer shortcuts) and SEQ (sequence tools) open; FX, SCL, EDIT
+ * and REC keep their tap actions (ui.c layer_supported). One table (LAYERS) drives the gesture, the keys, the knobs,
  * the LEDs and the overlay:
  *   FX   HOLD  the performance effects (perform.c) and the track mutes while held; KNOB 1..4 its macros. The white
  *              keys' effects are the user's (1.2): a white key held in the layer (FX held or locked) + PRESETS turned
@@ -57,6 +59,17 @@ typedef struct {
     const char *head;                  /* (FAM_HOME: the layer's own knobs) the header over the map */
     khint_t foot[3];                   /* the footer's key hints (a third with no word: none) */
 } layer_t;
+#if FELUCCA_SAMPLER_ONLY
+static const layer_t LAYERS[LAYER_N] = {   /* (PIGEON: the sampler's labels; only GLO and SEQ open a layer) */
+    {0, 0, 0, "", {{0, 0}, {0, 0}, {0, 0}}},
+    {B_FX, LK_HOLD, FAM_HOME, "FX", {{0,0},{0,0},{0,0}}},
+    {B_GLO, LK_SET, FAM_HOME, "[GLO] SET", {{KC_PLAY, "RESTART"}, {KC_OCTDN, "UNDO"}, {KC_GLO, "DONE"}}},
+    {B_SCL, LK_SET, FAM_HOME, "PATTERNS", {{0,0},{0,0},{0,0}}},
+    {B_EDIT, LK_SET, FAM_HOME, "CHOPS", {{KC_EDIT, "EDIT CHOPS"}, {0, 0}, {0, 0}}},
+    {B_SEQ, LK_SET, FAM_SEQ, "[SEQ] TOOLS", {{KC_KEYS, "TOOLS"}, {KC_OCTDN, "UNDO"}, {KC_SEQ, "DONE"}}},
+    {B_REC, LK_SET, FAM_HOME, "REC", {{0,0},{0,0},{0,0}}},
+};
+#else
 static const layer_t LAYERS[LAYER_N] = {
     {0, 0, 0, "", {{0, 0}, {0, 0}, {0, 0}}},
     {B_FX, LK_HOLD, FAM_HOME, "[FX] HOLD", {{KC_KEYS, "EFFECTS"}, {KC_K14, "MACROS"}, {0, 0}}},   /* (LET GO: the header's HOLD) */
@@ -66,6 +79,7 @@ static const layer_t LAYERS[LAYER_N] = {
     {B_SEQ, LK_SET, FAM_SEQ, "[SEQ] TOOLS", {{KC_KEYS, "TOOLS"}, {KC_OCTDN, "UNDO"}, {KC_SEQ, "DONE"}}},
     {B_REC, LK_SET, FAM_HOME, "[REC] SET", {{KC_KEYS, "RECORDING"}, {KC_OCTDN, "UNDO"}, {KC_REC, "DONE"}}},
 };
+#endif
 static const uint8_t LY_KC[LAYER_N] = {0, KC_FX, KC_GLO, KC_SCL, KC_EDIT, KC_SEQ, KC_REC};
 /* SCL's knobs: the key and its chord (cur_page() while the layer edits or draws them: page_over) */
 static const page_t LY_SCL = {"SCL", FAM_SCL, SC_TRACK, GR_SCALE, {P_ROOT, P_SCALE, P_CHRD, P_VOIC}};
@@ -122,17 +136,17 @@ static uint32_t layer_bits(void)
 {
     uint32_t l, m = 0;
     for (l = LAYER_FX; l < LAYER_N; l++)
-        m |= ly_bit(l);                                 /* (1.2: every layer on every page, SEQ's too) */
+        if (layer_supported(l)) m |= ly_bit(l);         /* (1.2: every layer on every page, SEQ's too) */
     return m;
 }
 static uint32_t layer_btn(void) { return LAYERS[ui.layer % LAYER_N].btn; }
 static const char *layer_head(void) { return ui.layer == LAYER_FX && perf_latch_on ? "[FX] LATCH" : LAYERS[ui.layer % LAYER_N].head; }
-static uint32_t layer_open(void) { return ui.ly && (ui.ly_t0 & LY_OPEN) && ly_down(ui.ly) && layer_allowed() ? ui.ly : 0u; }
+static uint32_t layer_open(void) { return layer_supported(ui.ly) && (ui.ly_t0 & LY_OPEN) && ly_down(ui.ly) && layer_allowed() ? ui.ly : 0u; }
 static int layer_set_open(void)                 /* (FX LATCH: FX is one too, OCT- turns all off) */
 {
     return layer_open() && (LAYERS[layer_open()].kind == LK_SET || (layer_open() == LAYER_FX && perf_latch_on));
 }
-static uint32_t layer_held(void) { return ui.ly && ly_down(ui.ly) && layer_allowed(); }
+static uint32_t layer_held(void) { return layer_supported(ui.ly) && ly_down(ui.ly) && layer_allowed(); }
 
 /* each pass, before the keys: what the ISR (seq.c keyboard_block) gives to a layer. Armed: its button; none
  * armed: any layer button not already down (one pressed meanwhile is armed below; one held over from before
@@ -140,7 +154,7 @@ static uint32_t layer_held(void) { return ui.ly && ly_down(ui.ly) && layer_allow
  * since): nothing, its keys stay notes and FX starts no effect with no map shown; FX's effects only with FX */
 static void layer_masks(void)
 {
-    uint32_t m = !layer_allowed() || (ui.ly && (ui.ly_t0 & LY_DEAD)) ? 0u
+    uint32_t m = !layer_allowed() || (ui.ly && !layer_supported(ui.ly)) || (ui.ly && (ui.ly_t0 & LY_DEAD)) ? 0u
                : ui.ly ? ly_bit(ui.ly) : layer_bits() & ~fm1_in.buttons;
     kb_mask = m;
     perf_mask = m & ly_bit(LAYER_FX);
@@ -209,6 +223,10 @@ static void layer_opened(uint32_t l);
 /* #83: the second tap of a double tap: the page the first one left comes back, and the layer locks open over it */
 static void layer_lock(uint32_t l, uint32_t now)
 {
+#if FELUCCA_SAMPLER_ONLY
+    if (!layer_supported(l))
+        return;
+#endif
     ui.home = lys.nv.home;
     ui.page = lys.nv.page;
     memcpy(ui.fam_last, lys.nv.fam, sizeof ui.fam_last);
@@ -272,6 +290,12 @@ static uint32_t layer_gesture(uint32_t now, uint32_t combo)
     uint32_t *t0 = &ui.ly_t0, l = ui.ly;
     if (!l)
         return 0;
+    if (!layer_supported(l)) {                          /* (PIGEON: a button without a layer: its tap only) */
+        if (ly_down(l))
+            return 0;
+        layer_let_go(0);
+        return l;
+    }
     if (!layer_allowed()) {
         *t0 |= LY_DEAD;
         ui.lock = 0;                                    /* (the menu, a dialog, NAME: the lock closes) */
@@ -301,7 +325,7 @@ static int layer_knobs_quiet(void)
 {
     if (lys.quiet && fm1_ms - lys.quiet_t >= LY_QUIET_MS)
         lys.quiet = 0;
-    return layer_allowed() && (ui.ly || ui.layer || lys.quiet);
+    return layer_allowed() && (layer_supported(ui.ly) || ui.layer || lys.quiet);
 }
 
 /* the map shows while the button is held open, and after it while its keys are still held */
@@ -318,6 +342,15 @@ static void layer_show(void)
  * opened NAME: EDIT on USER / PROJECT renames; never over a dialog or the menu) */
 static void layer_tap(uint32_t l)
 {
+#if FELUCCA_SAMPLER_ONLY
+    if (!layer_supported(l)) {                          /* (PIGEON: REC records, the others their page) */
+        if (l == LAYER_REC)
+            rec_tap();
+        else
+            page_tap(LAYERS[l].btn);
+        return;
+    }
+#endif
     uint8_t m = ui.msg_t;
     int acted;
     lys.nv.home = ui.home;                              /* (#83: the page this tap leaves, for a double tap) */
@@ -639,14 +672,16 @@ static uint32_t eqa_sig(void)
 static void layer_key(uint32_t l, uint32_t k)
 {
     uint32_t p = key_place(k), i;
+    if (!layer_supported(l))
+        return;
     if (l == LAYER_FX) {
         if (!key_black(k) && p < PF_KEYS)
             lys.fxk = (uint8_t)(k + 1u);                /* (PRESETS assigns it while held) */
     } else if (l == LAYER_GLO) {
         if (key_black(k)) {
-            if (p < NTRK)
+            if (p < UI_TRACK_COUNT)
                 trk[p].p[P_MUTE] = (int16_t)!trk[p].p[P_MUTE];
-        } else if (p < NTRK) {
+        } else if (p < UI_TRACK_COUNT) {
             lys.solo |= 1u << k;                        /* (layer_masks: perf_solo while held) */
         } else if (p == 4u) {
             for (i = 0; i < NTRK; i++)
@@ -710,6 +745,8 @@ static void layer_keys(uint32_t keys)
 static void layer_knob(uint32_t k, int32_t s)
 {
     uint32_t l = layer_open();
+    if (l == LAYER_GLO && k >= UI_TRACK_COUNT)
+        return;
     if (l == LAYER_FX) {                                /* perform.c perf_k, not recorded */
         if (k == 3u && !perf_harm_on())
             s = -s;                                     /* DEPTH (100 - perf_k[3]) rises to the right (#40: it fell) */
@@ -763,7 +800,7 @@ static int layer_play(void)
 static void layer_oct_open(uint32_t pressed)
 {
     uint32_t l = ui.ly, oct = 1u << panel.btn[B_OCTDN] | 1u << panel.btn[B_OCTUP];
-    if ((pressed & oct) && l && !(ui.ly_t0 & (LY_OPEN | LY_DEAD)) && layer_held() &&
+    if ((pressed & oct) && l && layer_supported(l) && !(ui.ly_t0 & (LY_OPEN | LY_DEAD)) && layer_held() &&
         (LAYERS[l].kind == LK_SET || (l == LAYER_FX && perf_latch_on))) {
         ui.ly_t0 |= LY_OPEN | LY_COMBO;
         layer_opened(l);
@@ -854,9 +891,9 @@ static uint32_t layer_leds(uint32_t *br)
             can = e < PF_N && ((ok >> e) & 1u);
             on = can && ((held >> e) & 1u);
         } else if (l == LAYER_GLO) {                    /* sounding lit; SOLO held lit, the others, C4, F4 breathe */
-            on = b ? p < NTRK && glo_sounding(p) : (p < NTRK && ((lys.solo >> k) & 1u)) || (p == 5u && ui.ml.on) ||
+            on = b ? p < UI_TRACK_COUNT && glo_sounding(p) : (p < UI_TRACK_COUNT && ((lys.solo >> k) & 1u)) || (p == 5u && ui.ml.on) ||
                  (p == 6u && seq_fill);
-            can = !b && (p < NTRK || p == 4u || p == 5u || p == 6u || (p == 7u && !song.g[G_CLOCK]));
+            can = !b && (p < UI_TRACK_COUNT || p == 4u || p == 5u || p == 6u || (p == 7u && !song.g[G_CLOCK]));
         } else if (l == LAYER_SCL) {                    /* the root lit, the scale's notes breathe */
             e = (k + 5u + 12u - root) % 12u;
             on = e == 0u;
@@ -946,6 +983,18 @@ static uint16_t lc_box(int32_t x, int32_t y, int32_t w, int32_t h, uint16_t fill
 static void lcell(int32_t x, int32_t y, int32_t h, const char *note, uint32_t icon, uint32_t icon2, const char *name,
                   uint32_t st, int tri)
 {
+#if FELUCCA_SAMPLER_ONLY                                /* (PIGEON: flat outlined cells) */
+    uint16_t fg=(st==LS_HELD || st==LS_SEL)?T_BG:(st==LS_DIM || st==LS_MUTE)?T_MID:T_THEME;
+    uint16_t bg=(st==LS_HELD || st==LS_SEL)?T_THEME:T_BG;
+    cv_rect(x,y,LC_W,h,bg);
+    cv_rect(x,y,LC_W,1,T_MID);cv_rect(x,y+h-1,LC_W,1,T_MID);
+    cv_rect(x,y,1,h,T_MID);cv_rect(x+LC_W-1,y,1,h,T_MID);
+    if(note)cv_text_on(x+5,y+(h<=24?6:3),&AF_S,note,fg,bg);
+    if(!name && h<=24)cv_text_on(x+27,y+6,&AF_S,st==LS_MUTE?"OFF":"ON",fg,bg);
+    if(name)cv_text_in(x+2,y+(h>30?24:10),LC_W-4,&AF_S,name,fg,bg);
+    (void)icon; (void)icon2; (void)tri;
+    return;
+#endif
     uint16_t ink, fill = lc_fill(st, &ink), idle = fill == T_RAISE || ((st & LS_ALT) && fill == lc_alt());
     fill = lc_box(x, y, LC_W, h, fill);
     if (note)
@@ -1009,7 +1058,7 @@ static void layer_glo(void)
 {
     uint32_t e;
     char n[3] = {0, 0, 0};
-    for (e = 0; e < NTRK; e++) {                        /* F3 .. B3: SOLO while held */
+    for (e = 0; e < UI_TRACK_COUNT; e++) {              /* F3 .. B3: SOLO while held */
         n[0] = W_NOTE[e];
         lcell(LC_X(e), 4, LC_H, n, trk_icon(e, 0), 0, "SOLO", (perf_solo >> e) & 1u ? LS_HELD : LS_OFF, 1);
     }
@@ -1021,7 +1070,7 @@ static void layer_glo(void)
     lcell(LC_X(2), 50, LC_H, n, ICON_STEPS, 0, "FILL", seq_fill ? LS_HELD : LS_OFF, 1);   /* (FILL while held, 1.5.5) */
     n[0] = 'F';
     lcell(LC_X(3), 50, LC_H, n, ICON_TEMPO, 0, "TAP", song.g[G_CLOCK] ? LS_DIM : LS_OFF, 0);
-    for (e = 0; e < NTRK; e++) {                        /* the black keys 1..4: MUTE, latched */
+    for (e = 0; e < UI_TRACK_COUNT; e++) {              /* the black keys 1..4: MUTE, latched */
         bnote(n, e);
         lcell(LC_X(e), LM_Y, LM_H, n, ICON_MUTE, trk_icon(e, 0), 0, trk[e].p[P_MUTE] ? LS_MUTE : LS_OFF, 0);
     }
@@ -1169,6 +1218,7 @@ static void layer_rec(void)
     }
 }
 
+#if !FELUCCA_SAMPLER_ONLY                               /* (the sampler profile draws pigeon_layer_draw's) */
 static void layer_cards(uint32_t l)
 {
     char val[12];
@@ -1230,10 +1280,53 @@ static void layer_cards(uint32_t l)
         ui.page = pg;
     }
 }
+#endif
 
+/* (PIGEON) compact cards leave room for the physical-key shortcut map below */
+#if FELUCCA_SAMPLER_ONLY
+static void pigeon_layer_draw(void)
+{
+    uint32_t l=ui.layer,signature=l*7919u+song.sel*977u+ui.lane*17u+(uint32_t)chain_busy()*23u+perf_solo*131u+ui.ml.on*31u;
+    for(uint32_t k=0;k<SAMPLER_PARTS;k++)signature=signature*33u+(uint32_t)trk[k].p[P_LEVEL]+(uint32_t)trk[k].p[P_MUTE]*251u;
+    for(uint32_t k=0;k<4;k++)signature=signature*33u+(uint32_t)TSEL->p[P_SLEN+k];
+    if(!ui.force && signature==ui.layer_sig)return;
+    ui.layer_sig=signature;
+    if(ui.force)lcd_fill(0,24,240,216,T_BG);
+    for(uint32_t k=0;k<4;k++){
+        char label[16],value[16];
+        str_cpy(label,l==LAYER_GLO?(k==0?"K1 S1":k==1?"K2 KIT":k==2?"K3 S2":""):
+            k==0?"K1 LEN":k==1?"K2 DIV":k==2?"K3 SWING":"K4 GATE",sizeof label);
+        if(l==LAYER_GLO && k>=SAMPLER_PARTS)continue;
+        if(l==LAYER_GLO)fmt_int(value,trk[k].p[P_LEVEL]);
+        else if(k==1)str_cpy(value,N_DIV[TSEL->p[P_SDIV]],sizeof value);
+        else fmt_int(value,TSEL->p[k==0?P_SLEN:k==2?P_SSWING:P_SGATE]);
+        cv_begin(52,42,T_BG);
+        cv_rect(0,0,52,1,T_MID);cv_rect(0,41,52,1,T_MID);cv_rect(0,0,1,42,T_MID);cv_rect(51,0,1,42,T_MID);
+        cv_text(4,4,&AF_S,label,T_MID);
+        cv_text(4,19,text_w(&AF_M,value)<=44?&AF_M:&AF_S,value,T_THEME);cv_blit(8+k*57,29);
+    }
+    cv_begin(240,H_GRAPH,T_BG);
+    if(l==LAYER_GLO)layer_glo();else layer_seq();
+    cv_blit(0,Y_GRAPH);
+    ko_line(205,l==LAYER_GLO?"KEYS SOLO / BLACK KEYS MUTE":"KEYS TOOLS / BLACK KEYS LANES",T_MID);
+    ko_line(224,l==LAYER_GLO?"OCT- UNDO / GLO DONE":"OCT- UNDO / SEQ DONE",T_MID);
+}
+#endif
 static void draw_layer(void)
 {
+#if FELUCCA_SAMPLER_ONLY
+    if (layer_supported(ui.layer))
+        pigeon_layer_draw();
+    else
+        ui.layer = ui.lock = 0;
+    return;
+#else
     uint32_t l = ui.layer % LAYER_N, sig = l * 7919u + ux.gen * 977u;
+    if (!layer_supported(ui.layer)) {
+        ui.layer = ui.lock = 0;
+        ui.force = 1;
+        return;
+    }
     static uint8_t fx_foot;                             /* FX: the footer for a key held (PRESETS ASSIGN, EDIT DEFAULT) */
     if (fx_foot != (l == LAYER_FX && fx_key_held())) {
         fx_foot = (uint8_t)(l == LAYER_FX && fx_key_held());
@@ -1291,4 +1384,5 @@ static void draw_layer(void)
         cv_blit(0, Y_FOOT);
         ui.foot_sig = 0;
     }
+#endif
 }

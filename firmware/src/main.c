@@ -32,7 +32,7 @@ static void fm1_fault(const fm1_crash_t *c)
     fm1_audio_stop();
     scr_wake_now();                                   /* (MENU > SCREEN OFF: the panel on first) */
     lcd_fill(0, 0, 240, 240, UI_CRASH_BG);            /* fixed, outside the palettes */
-    draw_text_line(0, 8, 240, &AF_M, "FELUCCA CRASH", UI_CRASH_INK, UI_CRASH_BG, 1);
+    draw_text_line(0, 8, 240, &AF_M, FW_DISPLAY_TITLE " CRASH", UI_CRASH_INK, UI_CRASH_BG, 1);
     hexs(b, c->vec);
     draw_text_line(10, 40, 220, &AF_M, b, UI_CRASH_INK, UI_CRASH_BG, 0);
     hexs(b, c->pc);
@@ -157,9 +157,19 @@ static void fm1_main(void)
         settings_save();
     }
     autosave_boot(boot_clean);                /* (1.2) the last session's music, under the splash */
-    for (ms = 0; ms < 400u; ms += 10u) {      /* the splash; the pot followed (MIDI IN plays under it) */
+#if FELUCCA_KO
+    if(FELUCCA_SAMPLER_ONLY)ko_product_boot();
+    ko_states[0].on = 1;   /* (DEAF: a KO build is the sampler; PIGEON's MENU > KO MODE had no settings bit left in 1.8.5) */
+    ko_palette_on = ko.on; palette_set(settings.palette);
+    if (ko.on) ko_prepare();
+#endif
+    for (ms = fm1_ms; fm1_ms - ms < (FELUCCA_KO ? 3000u : 400u); ) { /* sampler splash: three seconds */
+        fm1_wdt_feed();                     /* keep the watchdog alive throughout the longer splash */
         fm1_delay_ms(10);
         master_poll();
+#if FELUCCA_KO_STORAGE
+        ko_pcm_poll();
+#endif
     }
     kb_boot_hold = 0;
     lcd_fill(0, 0, 240, 240, T_BG);
@@ -197,6 +207,18 @@ static void fm1_main(void)
                 song.batt_raw = song.batt_raw ? song.batt_raw + (b - song.batt_raw) / 32 : b;
         }
         master_poll();
+#if FELUCCA_USB_SAMPLE
+        ko_usb_poll();
+        ko_usb_meter();
+        if(ko_usb.state){
+            ui_input();ui_leds();
+            lcd_audio_last=fm1_ticks();lcd_audio_enabled=1;
+            ui_draw();lcd_audio_enabled=0;continue;
+        }
+#endif
+#if FELUCCA_KO_STORAGE
+        ko_pcm_poll();
+#endif
         {   /* OCT- + OCT+ held 5 s: enter UBOOT with RAM intact (debug / update); a countdown
              * shows from 2 s over the whole screen (the menu and the dialogs too: ui_draw), letting
              * go cancels it */
@@ -227,6 +249,11 @@ static void fm1_main(void)
             }
         }
 #if FELUCCA_OTA
+#if PIGEON_READER
+        {const uint8_t *p;uint32_t n;
+            if(ota_frame_get(&p,&n) && ann_frame(p,n,m))ota_frame_done();
+        }
+#endif
         if (ed_service())                               /* OTA only for a held non-editor frame */
             ota_service();                              /* M-UPGRADE handshake */
         if (usb.ota_req) {                              /* M-UPGRADE upgrade command */
@@ -258,14 +285,36 @@ static void fm1_main(void)
         felucca_dbg.home = ui.home;
         felucca_dbg.stage = 1;
         ui_input();
+#if FELUCCA_USB_SAMPLE
+        if(ko_usb.state)continue; /* recording may have started from this input */
+#endif
         settings_poll();                              /* queued settings save: only while stopped */
         autosave_poll();                              /* (1.2) the music, stopped and idle: project.c */
         felucca_dbg.stage = 2;
         ui_leds();
+#if FELUCCA_KO_STORAGE
+        uint32_t draw_begin=KO_DIAG_NOW();
+        lcd_audio_last=draw_begin;
+        lcd_audio_enabled=1;
+        ko_pcm_poll();
+#endif
         ui_draw();
+#if FELUCCA_KO_STORAGE
+        lcd_audio_enabled=0;
+        ko_pcm_poll();
+        ko_diag_max(&ko_diag.draw_max_us,KO_DIAG_US(KO_DIAG_NOW()-draw_begin));
+#endif
         felucca_dbg.stage = 9;
         while (fm1_ms - m < 15u) {                               /* ~60 UI frames/s at most */
             ui_input();
+#if FELUCCA_USB_SAMPLE
+            if(ko_usb.state)break;
+#endif
+#if FELUCCA_KO_STORAGE
+            /* PCM deadlines follow the audio clock, not the display clock.
+             * Keep refilling voices throughout the UI frame wait. */
+            ko_pcm_poll();
+#endif
 #if FELUCCA_OTA
             ed_service();                       /* editor replies without waiting for the next frame */
 #endif

@@ -13,14 +13,19 @@ cd "$(dirname "$0")/../.."
 [ -f build/gen/felucca_tables.h ] || { echo "emu: run ./build.sh once first (build/gen)"; exit 1; }
 command -v emcc >/dev/null 2>&1 || { echo "emu: no emcc (Emscripten)"; exit 1; }
 VERSION=$(sed -n 's/^#define FELUCCA_VERSION "\([^"]*\)".*/\1/p' firmware/src/felucca.c | head -n 1)
+"${PYTHON:-python3}" tools/gen_words.py firmware/words.tsv web/words build/gen/ann_words.h
 mkdir -p build/emu/fonts
-# shellcheck disable=SC2086
+rm -f build/emu/fonts/DotGothic16-subset.woff build/emu/fonts/OFL.txt
 emcc ${EMU_OPT:--O2} -ffp-contract=off -std=gnu99 -w ${EMU_CFLAGS:-} \
+    -DFELUCCA_KO_SCRATCH=0 \
     "-DFELUCCA_VERSION=\"$VERSION\"" -Ibuild/gen -Ifirmware/src -Ifirmware/hal -Ifirmware/bsp/chip -Ifirmware/bsp/boards/fm1 \
-    --no-entry -sSTANDALONE_WASM -sSTACK_SIZE=1048576 -sINITIAL_MEMORY=33554432 -sFILESYSTEM=0 \
+    --no-entry -sSTANDALONE_WASM -sSTACK_SIZE=1048576 -sINITIAL_MEMORY=33554432 -sALLOW_MEMORY_GROWTH=1 -sMAXIMUM_MEMORY=2147483648 -sFILESYSTEM=0 \
     -o build/emu/felucca.wasm web/emu/felucca_web.c
 [ "${EMU_PREVIEW:-1}" = 0 ] && PREVIEW='' || PREVIEW=' (preview)'
 sed -e "s/@VERSION@/$VERSION/g" -e "s/@PREVIEW@/$PREVIEW/g" web/emu/index.html > build/emu/index.html
-cp web/emu/worklet.js build/emu/
-cp web/emu/fonts/DotGothic16-subset.woff web/emu/fonts/OFL.txt build/emu/fonts/
+rm -rf build/emu/words
+cp -R web/words build/emu/words
+cp web/emu/reader-words.js web/emu/reader.js build/emu/
+cp web/emu/record-worklet.js web/emu/record-encode-worker.js web/emu/worklet.js web/emu/controller.js web/emu/loader.js web/emu/file-editor.js web/emu/trial-count.js build/emu/
+cp web/pigeon/fonts/LittleCharacterRegular.ttf web/pigeon/fonts/LittleCharacter-OFL.txt build/emu/fonts/
 echo "emu: build/emu ($(wc -c < build/emu/felucca.wasm | tr -d ' ') B wasm, $VERSION)"

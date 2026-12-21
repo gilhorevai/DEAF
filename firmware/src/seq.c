@@ -530,6 +530,9 @@ static void rec_note(track_t *t, uint32_t note, uint32_t vel)
     uint32_t len = t->p[P_SLEN] > 0 ? (uint32_t)t->p[P_SLEN] : 1u, idx = t->seq_idx % len, k;
     uint32_t period = div_samples((uint32_t)t->p[P_SDIV]), cur = step_samples(t, period, t->seq_idx);
     uint32_t next = t->seq_pos > cur / 2u, sounds;
+#if FELUCCA_KO
+    if (ko_seq_end(t)) next=0;
+#endif
     int32_t off = rec_nudge(t->seq_pos >= cur ? 0 : next ? -(int32_t)(cur - t->seq_pos) : (int32_t)t->seq_pos, period);
     step_t *s;
     if (next)
@@ -574,7 +577,14 @@ static void rec_note(track_t *t, uint32_t note, uint32_t vel)
         }
         return;
     }
-    if (s->time != ST_NOTE || !s->n || trk_vmode(t) != V_POLY) {
+    if (s->time != ST_NOTE || !s->n || (trk_vmode(t) != V_POLY
+#if FELUCCA_KO
+        && !ko_seq_on(t)
+#endif
+        )) {
+#if FELUCCA_KO
+        if(ko_seq_on(t))for(uint32_t j=0;j<4;j++)(void)ko_note_put(t,idx,j,0);
+#endif
         s->n = 0;                                   /* a fresh step */
         s->flags = 0;
         s->vel = 0;
@@ -583,6 +593,9 @@ static void rec_note(track_t *t, uint32_t note, uint32_t vel)
     for (k = 0; k < s->n && s->note[k] != note; k++)
         ;
     if (k == s->n) {
+#if FELUCCA_KO
+        if(ko_seq_on(t) && s->n>=4u){ko_chord_full=1;return;}
+#endif
         if (s->n < 4u)
             s->n++;
         s->note[s->n - 1u] = (uint8_t)note;
@@ -600,6 +613,9 @@ static void rec_note(track_t *t, uint32_t note, uint32_t vel)
         if (t->rskip_n < 4u)
             t->rskip[t->rskip_n++] = (uint8_t)note;
     }
+#if FELUCCA_KO
+    if (ko_seq_on(t)) return;
+#endif
     if (!t->rh_n || t->rh_start != idx) {           /* a new hold (one in another step ends) */
         t->rh_n = 0;
         t->rh_start = (uint8_t)idx;
@@ -616,6 +632,9 @@ static void rec_hold(track_t *t, uint32_t idx, uint32_t len)
 {
     step_t *s;
     uint32_t k;
+#if FELUCCA_KO
+    if (ko_seq_on(t)) { t->rh_n=0; return; } /* sampler steps are triggers, not held-note ties */
+#endif
     if (!t->rh_n)
         return;
     if (!(((song.rec & ~step_record_mask) >> trk_index(t)) & 1u) || t->rh_ties + 1u >= len) {
@@ -669,8 +688,141 @@ static __attribute__((noinline)) void cin_keep(track_t *t, uint32_t note, uint32
     cin_up[i] &= (uint8_t)~(1u << k);
 }
 
+#if FELUCCA_KO
+typedef struct {uint32_t left;uint8_t note,vel,up,on;} ko_live_event_t;
+static ko_live_event_t ko_live[SAMPLER_PARTS][NVOICE];
+static uint8_t ko_live_firing;
+static int ko_live_enqueue(track_t *t,uint32_t note,uint32_t vel) {
+    if(t<trk || t>=trk+SAMPLER_PARTS || !ko_states[0].on || !song.playing || ko_live_firing || !ko_quantize[t-trk])return 0;
+    uint32_t part=(uint32_t)(t-trk),base=div_samples(2),q=ko_quantize[part],phase=clk_pos==CLK_START?0:clk_pos;
+    if(q==2 && (clk_step&1u))phase+=base;
+    uint32_t grid=base*(q==2?2u:1u),left=phase?grid-phase:0;
+    for(uint32_t k=0;k<NVOICE;k++)if(!ko_live[part][k].on || ko_live[part][k].note==note) {
+        ko_live[part][k]=(ko_live_event_t){left,(uint8_t)note,(uint8_t)vel,0,1};return 1;
+    }
+    return 1; /* full: drop newest input instead of sounding outside the grid */
+}
+#endif
+#if FELUCCA_KO
+static struct {uint32_t left;uint8_t note,vel,on;} ko_roll[NVOICE];
+static uint8_t ko_roll_firing;
+static uint32_t ko_pass[SAMPLER_PARTS];
+static uint8_t ko_pass_started[SAMPLER_PARTS];
+static int ko_condition_pass(const track_t *t,const step_t *s,uint32_t idx) {
+    if(!ko_seq_on(t))return 1;
+    uint32_t pass=ko_pass[t-trk]+(!idx && t->seq_idx && ko_pass_started[t-trk]),c=step_condition(s);
+    if(c<=4) return !c || (c==1 ? (pass&1u)==1u : c==2 ? (pass&3u)==3u : c==3 ? pass==0 : pass!=0);
+    if(c>=14) return c==14 ? ko_fill!=0 : ko_fill==0;
+    static const uint8_t a[]={0,1,0,1,2,0,1,2,3},b[]={2,2,3,3,3,4,4,4,4};
+    return pass%b[c-5]==a[c-5];
+}
+#endif
+#if FELUCCA_KO
+static uint32_t ko_queue_id(const track_t *t){return FELUCCA_KO_DUAL && t==trk+2;}
+/* Main loop calls with IRQ masked: drop the newest waiting item only. */
+static int ko_queue_remove(track_t *t,uint32_t index) {
+    uint32_t id=ko_queue_id(t),count=ko_queue[id].count;if(index>=count)return 0;
+    for(uint32_t i=index;i+1<count;i++){uint32_t to=(ko_queue[id].head+i)%KO_QUEUE_CAP,from=(to+1u)%KO_QUEUE_CAP;ko_queue[id].note[to]=ko_queue[id].note[from];ko_queue[id].vel[to]=ko_queue[id].vel[from];}
+    ko_queue[id].count--;if(index<ko_queue[id].selected)ko_queue[id].selected--;if(ko_queue[id].selected>=ko_queue[id].count)ko_queue[id].selected=ko_queue[id].count?ko_queue[id].count-1:0;
+    return 1;
+}
+static int ko_queue_pop(track_t *t) {uint32_t id=ko_queue_id(t);return ko_queue[id].count?ko_queue_remove(t,ko_queue[id].count-1u):0;}
+static void ko_queue_stop(track_t *t,int disable) {
+    uint32_t id=ko_queue_id(t);
+    if(ko_queue[id].active) {
+        voice_t *v=&t->v[ko_queue[id].voice];
+        if(v->active && v->age==ko_queue[id].age)voice_kill(v);
+    }
+    ko_queue[id].active=ko_queue[id].count=ko_queue[id].head=ko_queue[id].selected=0;
+    if(disable)ko_queue[id].on=0;
+}
+static void ko_queue_reset(void) {
+    for(uint32_t k=0;k<SAMPLER_PARTS;k++)ko_note_clear(&trk[k],0);
+    memset(ko_note_fresh,1,sizeof ko_note_fresh);
+    ko_scratch_stop(&trk[0]);
+#if FELUCCA_KO_DUAL
+    ko_scratch_stop(&trk[2]);
+#endif
+    ko_queue_stop(&trk[0],1);
+#if FELUCCA_KO_DUAL
+    ko_queue_stop(&trk[2],1);
+#endif
+}
+static __attribute__((noinline)) void ko_queue_tick(track_t *t) {
+    if(!ko_song(t))return;
+    uint32_t id=ko_queue_id(t);
+    if(!ko_queue[id].on)return;
+    if(song.playing || (song.rec&(1u<<(t-trk))) || cin_left || chain.running){ko_queue_stop(t,1);return;}
+    if((ko_queue[id].active || ko_queue[id].count) && ko_queue[id].generation!=smp_user_gen){ko_queue_stop(t,1);return;}
+    if(ko_queue[id].active) {
+        voice_t *v=&t->v[ko_queue[id].voice];
+        if(v->active && v->age==ko_queue[id].age && v->s[6]!=2)return;
+        ko_queue[id].active=0;
+    }
+    if(!ko_queue[id].count || ko_muted(t) || t->xf_on || t->eng_req!=t->engine)return;
+    uint32_t head=ko_queue[id].head,note=ko_queue[id].note[head],vel=ko_queue[id].vel[head];
+    uint32_t before[NVOICE];for(uint32_t i=0;i<NVOICE;i++)before[i]=t->v[i].age;
+    ko_queue[id].head=(uint8_t)((head+1u)%KO_QUEUE_CAP);ko_queue[id].count--;if(ko_queue[id].selected)ko_queue[id].selected--;
+    const ko_state_t *ks=ko_track_state(t);
+    if(note<60 || note>=60+ks->table[ks->current].n)return; /* edited/deleted while waiting */
+    ko_queue_firing=(uint8_t)(1u<<(t-trk));trk_note_on(t,note,vel);ko_queue_firing=0;
+    for(uint32_t i=0;i<NVOICE;i++)if(t->v[i].active && t->v[i].age!=before[i]) {
+        ko_queue[id].active=1;ko_queue[id].voice=(uint8_t)i;
+        ko_queue[id].age=t->v[i].age;ko_queue[id].current=(uint8_t)note;break;
+    }
+}
+static int ko_queue_enqueue(track_t *t,uint32_t note,uint32_t vel) {
+    if(!ko_song(t) || song.playing || cin_left || chain.running || (song.rec&(1u<<(t-trk))))return 0;
+    uint32_t id=ko_queue_id(t);if(!ko_queue[id].on)return 0;
+    const ko_state_t *ks=ko_track_state(t);const ko_table_t *tab=&ks->table[ks->current];
+    if(note<60 || note>=60+tab->n)return 1;
+    if(ko_queue[id].count>=KO_QUEUE_CAP){ko_queue_full=1;return 1;}
+    if(!ko_queue[id].active && !ko_queue[id].count)ko_queue[id].generation=smp_user_gen;
+    uint32_t at=(ko_queue[id].head+ko_queue[id].count)%KO_QUEUE_CAP;
+    ko_queue[id].note[at]=(uint8_t)note;ko_queue[id].vel[at]=(uint8_t)vel;ko_queue[id].count++;
+    ko_queue_tick(t);return 1;
+}
+#endif
+#if FELUCCA_KO
+static struct {uint32_t held[4];uint8_t active,step;} ko_entry[SAMPLER_PARTS];
+static __attribute__((noinline)) void ko_entry_release(track_t *t,uint32_t note) {
+    if(t<trk || t>=trk+SAMPLER_PARTS || note>=128)return;
+    uint32_t part=(uint32_t)(t-trk);
+    if(!ko_entry[part].active)return;
+    ko_entry[part].held[note/32u]&=~(1u<<(note%32u));
+    if(ko_entry[part].held[0]|ko_entry[part].held[1]|ko_entry[part].held[2]|ko_entry[part].held[3])return;
+    if(ko_seq_on(t) && !song.playing && !cin_left && !chain.running &&
+       (song.rec&(1u<<part)) && ko_seq[part].cursor==ko_entry[part].step)
+        ko_seq[part].cursor=(uint8_t)((ko_entry[part].step+1u)%(uint32_t)t->p[P_SLEN]);
+    ko_entry[part].active=0;
+}
+#endif
 static void input_on(track_t *t, uint32_t note, uint32_t vel)
 {
+#if FELUCCA_KO
+    if(ko_song(t) && ko_scratch[ko_queue_id(t)].on) {
+        for(uint32_t i=0;i<NVOICE;i++)t->v[i].active=0;
+        trk_note_on(t,note,vel);return;
+    }
+    if(ko_queue_enqueue(t,note,vel))return;
+    if(!ko_roll_firing && ko_live_enqueue(t,note,vel))return;
+    if(ko_roll_enabled && ko_kit(t) && !ko_roll_firing)for(uint32_t k=0;k<NVOICE;k++)
+        if(!ko_roll[k].on || ko_roll[k].note==note) {ko_roll[k].left=div_samples(ko_roll_div);ko_roll[k].note=(uint8_t)note;ko_roll[k].vel=(uint8_t)vel;ko_roll[k].on=1;break;}
+#endif
+#if FELUCCA_KO
+    if (ko_seq_on(t) && !song.playing && !cin_left && !chain.running && ((song.rec>>(t-trk))&1u)) {
+        uint32_t part=(uint32_t)(t-trk),index=ko_seq[part].cursor%(uint32_t)t->p[P_SLEN];step_t *s=&t->step[index];
+        if(!ko_entry[part].active || ko_entry[part].step!=index) {
+            memset(&ko_entry[part],0,sizeof ko_entry[part]);
+            ko_entry[part].active=1;ko_entry[part].step=(uint8_t)index;
+            for(uint32_t j=0;j<4;j++)(void)ko_note_put(t,index,j,0);
+            memset(s,0,sizeof *s);s->time=ST_NOTE;
+        }
+        if(note<128)ko_entry[part].held[note/32u]|=1u<<(note%32u);
+        if(!ko_step_note(s,note,vel,0))ko_chord_full=1;
+        t->seq_active=1;
+    }
+#endif
     last_note = (uint8_t)note;
     if (cin_left)
         cin_keep(t, note, vel);
@@ -686,8 +838,22 @@ static int midi_note_held(const track_t *t, uint32_t note);
 static int midi_local_held(const track_t *t, uint32_t note);
 static void input_off(track_t *t, uint32_t note)
 {
+#if FELUCCA_KO
+    if(ko_song(t) && ko_scratch[ko_queue_id(t)].on)return;
+    if(ko_song(t) && ko_queue[ko_queue_id(t)].on && !song.playing && !(song.rec&(1u<<(t-trk))))return;
+#endif
+#if FELUCCA_KO
+    if(!ko_live_firing && t>=trk && t<trk+SAMPLER_PARTS)
+        for(uint32_t k=0;k<NVOICE;k++)if(ko_live[t-trk][k].on && ko_live[t-trk][k].note==note) {ko_live[t-trk][k].up=1;return;}
+#endif
     if (midi_note_held(t, note))
         return;
+#if FELUCCA_KO
+    ko_entry_release(t,note);
+#endif
+#if FELUCCA_KO
+    if(ko_kit(t))for(uint32_t k=0;k<NVOICE;k++)if(ko_roll[k].note==note)ko_roll[k].on=0;
+#endif
     if (cin_left) {                                 /* a kept note let go before step 1: recorded, then let go */
         uint32_t i = trk_index(t), k;
         for (k = 0; k < cin_n[i]; k++)
@@ -699,6 +865,25 @@ static void input_off(track_t *t, uint32_t note)
     trk_note_off(t, note);                          /* other mode (ARP switched while held) */
 }
 
+#if FELUCCA_KO
+static void ko_roll_tick(uint32_t advance) {
+    for(uint32_t k=0;k<NVOICE;k++)if(ko_roll[k].on) {
+        if(!ko_roll_enabled || !ko_kit(&trk[1])) {ko_roll[k].on=0;continue;}
+        if(ko_roll[k].left>advance){ko_roll[k].left-=advance;continue;}
+        uint32_t over=advance-ko_roll[k].left,period=div_samples(ko_roll_div);ko_roll[k].left=period>over?period-over:1;ko_roll_firing=1;
+        trk_note_off(&trk[1],ko_roll[k].note);input_on(&trk[1],ko_roll[k].note,ko_roll[k].vel);ko_roll_firing=0;
+    }
+}
+static void ko_live_tick(uint32_t advance) {
+    for(uint32_t part=0;part<SAMPLER_PARTS;part++)for(uint32_t k=0;k<NVOICE;k++) {
+        ko_live_event_t *e=&ko_live[part][k];if(!e->on)continue;
+        if(!song.playing){e->on=0;continue;}
+        if(e->left>advance){e->left-=advance;continue;}
+        uint32_t note=e->note,vel=e->vel,up=e->up;e->on=0;ko_live_firing=1;
+        input_on(&trk[part],note,vel);if(up)input_off(&trk[part],note);ko_live_firing=0;
+    }
+}
+#endif
 /* the effect of key k in the FX layer (PF_N none): the white keys F3 .. G5 the map's (perf_map: the settings,
  * ui_layer.c; by default 1.1.5's ten, FLANGER, PHASER, REV / ECHO THROW), black keys 1..4 the track mutes */
 static uint32_t perf_key(uint32_t k)
@@ -711,6 +896,9 @@ static uint32_t perf_key(uint32_t k)
  * remapped while held lets go of what it holds; an effect two keys hold ends with the last of them. noinline: out
  * of keyboard_block's loop (the audio ISR) */
 static uint8_t kb_fx[27];
+#if FELUCCA_KO && FELUCCA_SAMPLER_ONLY
+static uint32_t kb_tail;
+#endif
 static __attribute__((noinline)) void perf_key_press(uint32_t k, int down)
 {
     uint32_t e, j;
@@ -826,7 +1014,7 @@ static void keyboard_block(void)
     }
     lay = (fm1_in.buttons & kb_mask) || kb_lock;  /* (#83: kb_lock, a layer locked open with no button held) */
     fx = (fm1_in.buttons & perf_mask) || (kb_lock & 2u);
-    mute = song.grid == 2u ? ~0u : song.grid == 3u ? SONG_KEYS : 0u;   /* the keys that never sound here */
+    mute = (song.grid == 2u || song.grid >= 4u) ? ~0u : song.grid == 3u ? SONG_KEYS : 0u;   /* the keys that never sound here */
     for (k = 0; k < 27u; k++) {
         if (!((ch >> k) & 1u))
             continue;
@@ -851,6 +1039,17 @@ static void keyboard_block(void)
                 kb_note[k] = (uint8_t)kb_map(&trk[kb_trk[k]], k);
             if (kb_note[k] == KB_SILENT)
                 continue;
+#if FELUCCA_KO && FELUCCA_SAMPLER_ONLY
+            if (ko_song(&trk[kb_trk[k]]) && (fm1_in.buttons & ko_tail_button_mask)) {
+                /* Audition directly: no recording, quantization, arp or MIDI output. */
+                ko_tail_used = 1;
+                ko_tail_preview = 1;
+                trk_note_on(&trk[kb_trk[k]], kb_note[k], 100);
+                ko_tail_preview = 0;
+                kb_tail |= 1u << k;
+                continue;
+            }
+#endif
             key_on(k, &trk[kb_trk[k]]);
 #ifdef FM1_INPUT_LAT
             kb_lat(k);
@@ -863,6 +1062,13 @@ static void keyboard_block(void)
             }
             if (kb_note[k] == KB_SILENT)
                 continue;
+#if FELUCCA_KO && FELUCCA_SAMPLER_ONLY
+            if (kb_tail & (1u << k)) {
+                kb_tail &= ~(1u << k);
+                trk_note_off(&trk[kb_trk[k] % NTRK], kb_note[k]);
+                continue;
+            }
+#endif
             key_off(k, &trk[kb_trk[k] % NTRK]);
         }
     }
@@ -895,12 +1101,22 @@ static __attribute__((noinline)) void kt_block(void)
 /* -------------------------------------------------------- sequencer --- */
 static void seq_start(void)
 {
+#if FELUCCA_KO
+    ko_queue_reset();
+    memset(ko_entry,0,sizeof ko_entry);
+#endif
     uint32_t i;
     midi_grid_reset();
     motion_begin();
+#if FELUCCA_KO
+    memset(ko_pass,0,sizeof ko_pass);memset(ko_pass_started,0,sizeof ko_pass_started);
+#endif
     chain_start();
     for (i = 0; i < NTRK; i++) {                   /* every track from its step 0, together */
         track_t *t = &trk[i];
+#if FELUCCA_KO
+
+#endif
         t->seq_idx = (uint16_t)(t->p[P_SLEN] - 1);
         t->seq_pos = 0x7FFFFFFF;                   /* step 0 fires on the first block */
         t->rskip_n = 0;
@@ -919,11 +1135,84 @@ static void seq_start(void)
     perf_start();                                  /* perform.c: its 1/16 grid too */
 }
 
+#if FELUCCA_KO
+#define KO_NOTE_JOBS 16u
+static struct {uint32_t delay,left,age;uint8_t note,vel,on,voice,explicit_length,hold;} ko_note_job[SAMPLER_PARTS][KO_NOTE_JOBS];
+static uint8_t ko_note_transitioning;
+static const motion_store_t *chain_motion(const track_t *t);
+static int32_t seq_nudge(const track_t *t,const step_t *s);
+static void ko_note_off(track_t *t,uint32_t j){
+    uint32_t k=(uint32_t)(t-trk);if(k>=SAMPLER_PARTS)return;
+    if(ko_note_job[k][j].on==2){voice_t *v=&t->v[ko_note_job[k][j].voice];
+        if(v->active && v->age==ko_note_job[k][j].age){v->gate=0;v->stage=3;
+            if(ko_note_job[k][j].explicit_length && ko_kit(t))voice_kill(v);
+        }}
+    ko_note_job[k][j].on=0;
+}
+static void ko_note_clear(track_t *t,int defaults){
+    uint32_t k=(uint32_t)(t-trk);if(k>=SAMPLER_PARTS)return;
+    for(uint32_t j=0;j<KO_NOTE_JOBS;j++)if(!defaults || (!ko_note_job[k][j].explicit_length && ko_note_job[k][j].hold))ko_note_off(t,j);
+}
+static void ko_note_tick(track_t *t,uint32_t n){
+    uint32_t k=(uint32_t)(t-trk);if(k>=SAMPLER_PARTS)return;
+    for(uint32_t j=0;j<KO_NOTE_JOBS;j++)if(ko_note_job[k][j].on){
+        if(ko_note_job[k][j].on==1){
+            if(ko_note_job[k][j].delay>n){ko_note_job[k][j].delay-=n;continue;}
+            if(t->xf_on || t->eng_req!=t->engine)continue;
+            ko_note_job[k][j].delay=0;uint8_t firing=ko_seq_firing;ko_seq_firing|=(uint8_t)(1u<<k);trk_note_on(t,ko_note_job[k][j].note,ko_note_job[k][j].vel);ko_seq_firing=firing;
+            voice_t *latest=0;uint32_t vi=0;
+            for(uint32_t v=0;v<NVOICE;v++)if(t->v[v].active && t->v[v].note==ko_note_job[k][j].note && (!latest || (int32_t)(t->v[v].age-latest->age)>0)){latest=&t->v[v];vi=v;}
+            if(!latest){ko_note_job[k][j].on=0;continue;}
+            ko_note_job[k][j].voice=(uint8_t)vi;ko_note_job[k][j].age=latest->age;ko_note_job[k][j].on=2;
+            if(ko_note_job[k][j].explicit_length && ko_song(t)){
+                latest->s[4]&=(int32_t)~KO_V_LATCH;
+                uint32_t id=FELUCCA_KO_DUAL && t==trk+2;
+                ko_env_flags[id][vi]=(ko_env_flags[id][vi]&~(KO_ONE|KO_LATCH))|KO_GATE;
+            }
+        }else if(!t->v[ko_note_job[k][j].voice].active || t->v[ko_note_job[k][j].voice].age!=ko_note_job[k][j].age){
+            ko_note_job[k][j].on=0;
+        }else if(!ko_note_job[k][j].hold){
+            if(ko_note_job[k][j].left<=n)ko_note_off(t,j);else ko_note_job[k][j].left-=n;
+        }
+    }
+}
+static int ko_note_schedule(track_t *t,uint32_t note,uint32_t vel,uint32_t delay,uint32_t length,int explicit_length,int hold){
+    uint32_t k=(uint32_t)(t-trk);if(k>=SAMPLER_PARTS)return 0;
+    for(uint32_t j=0;j<KO_NOTE_JOBS;j++)if(!ko_note_job[k][j].on){
+        ko_note_job[k][j].note=(uint8_t)note;ko_note_job[k][j].vel=(uint8_t)vel;
+        ko_note_job[k][j].delay=delay;ko_note_job[k][j].left=length;ko_note_job[k][j].explicit_length=(uint8_t)explicit_length;ko_note_job[k][j].hold=(uint8_t)hold;ko_note_job[k][j].on=1;return 1;
+    }
+    ko_chord_full=1;return 0;
+}
+#endif
 static void seq_release(track_t *t)
 {
+#if FELUCCA_KO
+    if(!ko_note_transitioning)ko_note_clear(t,0);
+#endif
     uint32_t i;
-    for (i = 0; i < t->seq_n; i++)
+#if FELUCCA_KO
+    /* Explicit kit gate locks opt into truncation; ordinary one-shots stay full. */
+    if(ko_kit(t) && !ko_seq_end(t) && (motion_locked[trk_index(t)][P_SGATE/32u]&(1u<<(P_SGATE%32u))))
+        for(uint32_t v=0;v<NVOICE;v++) if(t->v[v].active)
+            for(i=0;i<t->seq_n;i++) if(t->v[v].note==t->seq_notes[i]) {
+                int owned=0;if(ko_note_transitioning)for(uint32_t j=0;j<KO_NOTE_JOBS;j++)owned|=ko_note_job[t-trk][j].on==2 && ko_note_job[t-trk][j].voice==v && ko_note_job[t-trk][j].age==t->v[v].age;
+                if(!owned)voice_kill(&t->v[v]);break;
+            }
+#endif
+    for (i = 0; i < t->seq_n; i++) {
+#if FELUCCA_KO
+        if(ko_note_transitioning && ko_seq_on(t)){
+            uint32_t k=(uint32_t)(t-trk);
+            for(uint32_t vi=0;vi<NVOICE;vi++){voice_t *v=&t->v[vi];if(!v->active || !v->gate || v->note!=t->seq_notes[i])continue;
+                int owned=0;for(uint32_t j=0;j<KO_NOTE_JOBS;j++)owned|=ko_note_job[k][j].on==2 && ko_note_job[k][j].voice==vi && ko_note_job[k][j].age==v->age;
+                if(owned || (ko_song(t) && ((uint32_t)v->s[4]&KO_V_LATCH)))continue;
+                v->gate=0;v->stage=3;
+            }
+        }else
+#endif
         trk_note_off(t, t->seq_notes[i]);
+    }
     t->seq_n = 0;
     t->seq_hold = 0;
     t->slide_glide = 0;                             /* live MONO / LEG keys must not glide after it */
@@ -931,6 +1220,13 @@ static void seq_release(track_t *t)
 
 static void seq_stop(void)
 {
+#if FELUCCA_KO
+    ko_queue_reset();
+    memset(ko_entry,0,sizeof ko_entry);
+#endif
+#if FELUCCA_KO
+    memset(ko_live,0,sizeof ko_live);memset(ko_roll,0,sizeof ko_roll);
+#endif
     uint32_t i;
     song.playing = 0;
     cin_left = 0;                                  /* (a count-in: cancelled, nothing recorded) */
@@ -966,7 +1262,9 @@ static void seq_stop(void)
  * track counts its own LEN. A step played early by its NUDGE (step 1 at the end of the loop before) is the next
  * loop's. FILL / !FILL: seq_fill, set by the UI while GLO + E4 is held (ui_layer.c). Read where the chance is rolled
  * (seq_play): a step whose condition fails plays as a failed roll (nothing, none of its locks). Every step with no
- * condition (every older pattern) plays as before, its roll untouched */
+ * condition (every older pattern) plays as before, its roll untouched.
+ * DEAF sampler profile: PIGEON's 15 conditions (core.h); a sampler track counts its passes as PIGEON does
+ * (ko_condition_pass), any other track (the CHORD track to be) with cond_loop, the four extra ones mapped here */
 #define COND_LOOPS 12u
 static volatile uint8_t seq_fill;
 static const uint8_t COND_A[9] = {1, 2, 1, 2, 3, 1, 2, 3, 4}, COND_B[9] = {2, 2, 3, 3, 3, 4, 4, 4, 4};
@@ -978,6 +1276,13 @@ static __attribute__((noinline)) int seq_cond_miss(const track_t *t, const step_
     if (!c)
         return 0;
     loop = t->cond_loop + (idx < t->seq_idx);       /* (an early play of step 1: the next loop's) */
+#if FELUCCA_KO
+    if (ko_seq_on(t))
+        return !ko_condition_pass(t, s, idx);
+    if (c <= 4u)                                    /* every 2nd, every 4th, first pass, after the first */
+        return !(c == 1u ? (loop & 1u) == 1u : c == 2u ? (loop & 3u) == 3u : c == 3u ? loop == 0u : loop != 0u);
+    c -= 4u;
+#endif
     return loop % COND_B[c - 1u] != COND_A[c - 1u] - 1u;
 }
 /* the step does not play: its condition fails, or its chance's roll */
@@ -987,8 +1292,18 @@ static int seq_miss(const track_t *t, const step_t *s, uint32_t idx)
         return seq_cond_miss(t, s, idx);
     return step_chance(s) < 100u && rng() % 100u >= step_chance(s);
 }
+static void seq_release_step(track_t *t){
+#if FELUCCA_KO
+    ko_note_transitioning=1;
+#endif
+    seq_release(t);
+#if FELUCCA_KO
+    ko_note_transitioning=0;
+#endif
+}
 #define SEQ_REP (1u << 16)
 #define SEQ_ROLLED (1u << 17)   /* seq_tick rolled the chance already (before the step's parameter locks): it passed */
+#define SEQ_FIRST (1u << 19)
 #define SEQ_MISS (1u << 18)     /* .. it failed: nothing plays */
 static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint32_t idx, uint32_t period, uint32_t skip)
 {
@@ -1009,10 +1324,22 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
     if (!(skip & SEQ_REP)) {
         t->rat_left = 0;
         if ((skip & SEQ_MISS) || (!(skip & SEQ_ROLLED) && seq_miss(t, s, idx))) {
+#if FELUCCA_KO
+            ko_note_clear(t,1);seq_release_step(t);
+#else
             seq_release(t);
+#endif
             return;
         }
     }
+#if FELUCCA_KO
+    if(t<trk+SAMPLER_PARTS){uint32_t k=(uint32_t)(t-trk);
+        for(uint32_t j=0;j<KO_NOTE_JOBS;j++)if(ko_note_job[k][j].on && !ko_note_job[k][j].explicit_length){
+            if(s->time==ST_TIE){ko_note_job[k][j].hold=(uint8_t)next_tie;ko_note_job[k][j].left=gate+period/2u;}
+            else if(ko_note_job[k][j].hold)ko_note_off(t,j);
+        }
+    }
+#endif
     if (s->time == ST_TIE) {
         if (t->seq_n) {
             t->seq_off = gate + period / 2u;
@@ -1021,7 +1348,8 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
         return;
     }
     if (s->time == ST_REST || (!s->n && !s->hit)) {
-        seq_release(t);
+
+        seq_release_step(t);
         return;
     }
     if (hits > 1u) {                                /* RATCH: the gate of a part, no slide or tie out */
@@ -1050,9 +1378,27 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
             sk |= ((skip >> (8u + i)) & 1u) << m;
             m++;
         }
+#if FELUCCA_KO
+    const motion_store_t *note_motion=chain_motion(t);int custom=0;
+    if(ko_seq_on(t) && !ko_seq_end(t) && hits==1u && note_motion)
+        for(uint32_t z=0;z<s->n && z<4;z++)custom|=ko_note_data(note_motion,t,idx,z)!=0;
+    if(custom){
+        seq_release_step(t);
+        int32_t anchor=seq_nudge(t,s),global=t->p[P_SQNT]?0:step_nudge(s);
+        if((skip&SEQ_FIRST) && anchor<0)anchor=0;
+        for(uint32_t z=0;z<m;z++)if(!((sk>>z)&1u)){
+            uint32_t data=z<s->n?ko_note_data(note_motion,t,idx,z):0;
+            uint32_t length=ko_note_length(data);
+            int32_t at=t->p[P_SQNT]?0:clamp(global+ko_note_nudge(data),-8,7);
+            if(at<anchor)at=anchor;
+            ko_note_schedule(t,nn[z],vv[z],(uint32_t)(at-anchor)*period/NUDGE_DIV,length?length*period:gate,length!=0,!length && next_tie);
+        }
+        ko_note_tick(t,0);t->seq_n=0;t->seq_off=0;t->seq_hold=0;return;
+    }
+#endif
     t->slide_glide = (uint8_t)slide_in;
     if (!slide_in)
-        seq_release(t);
+        seq_release_step(t);
     for (i = 0; i < m; i++)
         if (!((sk >> i) & 1u))
             trk_note_on(t, nn[i], vv[i]);
@@ -1116,7 +1462,20 @@ static int32_t seq_nudge(const track_t *t, const step_t *s)
 {
     if (t->p[P_SQNT] || s->time != ST_NOTE || (!s->n && !s->hit) || step_ratchet(s) != 1u)
         return 0;
+#if FELUCCA_KO
+    int32_t earliest=step_nudge(s);
+    if(ko_seq_on(t) && !ko_seq_end(t)){
+        uint32_t idx=(uint32_t)(s-seq_steps(t));const motion_store_t *m=chain_motion(t);
+        if(m && idx<NSTEP){int any=0;earliest=7;
+            for(uint32_t z=0;z<s->n && z<4;z++){uint32_t data=ko_note_data(m,t,idx,z);any|=data!=0;int32_t at=clamp(step_nudge(s)+ko_note_nudge(data),-8,7);if(at<earliest)earliest=at;}
+            if(s->hit && step_nudge(s)<earliest)earliest=step_nudge(s);
+            if(!any)earliest=step_nudge(s);
+        }
+    }
+    return earliest;
+#else
     return step_nudge(s);
+#endif
 }
 
 /* 1.5.6 (#213): the matrix's TIME on step idx: how late it plays (samples, 0: on time). A NOTE step that plays
@@ -1161,6 +1520,9 @@ static __attribute__((noinline)) void seq_play(track_t *t, uint32_t idx, uint32_
         }
         t->rskip_n = 0;
     }
+#if FELUCCA_KO
+    if(t<trk+SAMPLER_PARTS && ko_note_fresh[t-trk]){skip|=SEQ_FIRST;ko_note_fresh[t-trk]=0;}
+#endif
     seq_step(t, s, idx, period, skip);
 }
 
@@ -1233,11 +1595,14 @@ static __attribute__((noinline)) void seq_enter(track_t *t, uint32_t top, uint32
 static void seq_tick(track_t *t, uint32_t n)
 {
     uint32_t period, len, top;
+#if FELUCCA_KO
+    ko_note_tick(t,n);
+#endif
     if (song.g[G_CLOCK])
         n = midi_grid_advance(&midi_seq_grid[trk_index(t)], n, (uint32_t)t->p[P_SDIV]);
     if (t->seq_n && !t->seq_hold) {
         if (t->seq_off <= n)
-            seq_release(t);
+            seq_release_step(t);
         else
             t->seq_off -= n;
     }
@@ -1256,6 +1621,9 @@ static void seq_tick(track_t *t, uint32_t n)
         top = t->seq_pos >= 0x7FFFFFFFu;            /* (PLAY, a SONG section: its first step) */
         t->seq_pos = top ? (chain.running ? chain.carry : 0u) : t->seq_pos - cur_len;
         t->seq_idx = (uint16_t)((t->seq_idx + 1u) % len);
+#if FELUCCA_KO
+        if(t<trk+SAMPLER_PARTS && !t->seq_idx) {uint32_t part=(uint32_t)(t-trk);if(ko_pass_started[part])ko_pass[part]++;ko_pass_started[part]=1;}
+#endif
         seq_enter(t, top, len);
         if (t->p[P_SQNT] && !t->nd_fired)
             seq_play_on(t, period);                 /* QUANTIZE ON: every step on its start, as before 1.2 */
@@ -1265,6 +1633,52 @@ static void seq_tick(track_t *t, uint32_t n)
     if (t->rat_left)
         seq_ratchet(t, period);
 }
+
+#if FELUCCA_KO
+/* Actual voice completion, not estimated duration: includes pitch and decoder priming.
+ * Missing/stealed voices finish; rests and ties without a voice use one tempo step. */
+static void ko_end_capture(track_t *t)
+{
+    uint32_t p=(uint32_t)(t-trk);
+    for(uint32_t i=0;i<NVOICE;i++) {
+        voice_t *v=&t->v[i];int matches=0;
+        for(uint32_t j=0;j<t->seq_n;j++) if(v->note==t->seq_notes[j]) matches=1;
+        if(v->active && matches && v->age!=ko_seq[p].baseline[i]) {
+            ko_seq[p].age[i]=v->age;
+            if(ko_song(t)) {v->s[4]=(v->s[4]|KO_V_NO_LOOP)&(int32_t)~KO_V_LATCH;v->gate=1;}
+        }
+    }
+    ko_seq[p].pending=t->xf_on || t->xp_n;
+}
+static int ko_end_boundary(const track_t *t,uint32_t n){
+ uint32_t p=(uint32_t)(t-trk);if(t->seq_pos>=0x7fffffffu || t->seq_idx+1u!=(uint32_t)t->p[P_SLEN] || ko_seq[p].pending)return 0;
+ int tracked=0;for(uint32_t i=0;i<NVOICE;i++)if(ko_seq[p].age[i]){tracked=1;const voice_t *v=&t->v[i];if(v->active && v->age==ko_seq[p].age[i] && (!ko_song(t)||v->s[6]!=2))return 0;}
+ return tracked || t->seq_pos+n>=step_samples(t,div_samples((uint32_t)t->p[P_SDIV]),t->seq_idx);
+}
+static void ko_end_tick(track_t *t, uint32_t n)
+{
+    if (!song.playing) return;
+    uint32_t p=(uint32_t)(t-trk), period=div_samples((uint32_t)t->p[P_SDIV]);
+    int first=t->seq_pos>=0x7fffffffu, waiting=0, tracked=0;
+    if (!first) {
+        if(ko_seq[p].pending) {ko_end_capture(t);if(ko_seq[p].pending) return;}
+        t->seq_pos+=n;
+        for(uint32_t i=0;i<NVOICE;i++) if(ko_seq[p].age[i]) {
+            const voice_t *v=&t->v[i];tracked=1;
+            if(v->active && v->age==ko_seq[p].age[i] && (!ko_song(t)||v->s[6]!=2)) waiting=1;
+        }
+        if(waiting || (!tracked && t->seq_pos<step_samples(t,period,t->seq_idx))) return;
+    }
+    /* Clear latch/loop before release so stored per-chop performance flags stay untouched. */
+    if(ko_song(t)) for(uint32_t i=0;i<NVOICE;i++) if(ko_seq[p].age[i] && t->v[i].age==ko_seq[p].age[i]) t->v[i].s[4]&=(int32_t)~KO_V_LATCH;
+    seq_release(t);t->seq_pos=0;t->seq_idx=(uint16_t)((t->seq_idx+1u) % (uint32_t)t->p[P_SLEN]);
+    for(uint32_t i=0;i<NVOICE;i++) {ko_seq[p].baseline[i]=t->v[i].age;ko_seq[p].age[i]=0;}
+    if(!t->seq_idx){if(ko_pass_started[p])ko_pass[p]++;ko_pass_started[p]=1;}
+    ko_seq_firing=(uint8_t)(1u<<p);seq_play(t,t->seq_idx,period);ko_seq_firing=0;
+    t->rat_left=0;t->nd_late=t->nd_early=0;t->seq_hold=1;
+    ko_end_capture(t);
+}
+#endif
 
 /* MIDI in: the track a channel plays (0..15): G_ROUTE CH1-4 (0) channels 1..4 their parts (5..16 never get
  * here: midi_event drops them), SEL (1) every channel the selected track; CH5-8 .. CH13-16 (2..4) as CH1-4 on
@@ -1278,8 +1692,8 @@ static int32_t midi_slot(uint32_t ch)      /* the track channel ch plays, -1 non
     int32_t b = midi_base(), omni = -1;
     uint32_t i;
     if (b != -2)
-        return b >= 0 && ch - (uint32_t)b < NPART ? (int32_t)(ch - (uint32_t)b) : -1;
-    for (i = 0; i < NPART; i++) {
+        return b >= 0 && ch - (uint32_t)b < UI_TRACK_COUNT ? (int32_t)(ch - (uint32_t)b) : -1;
+    for (i = 0; i < UI_TRACK_COUNT; i++) {
         uint32_t c = mch_get(i);
         if (c == ch)
             return (int32_t)i;
@@ -1429,12 +1843,16 @@ static void events_block(uint32_t n)
     for (i = 0; i < NTRK; i++) {
         track_t *t = &trk[i];
         if ((pr >> i) & 1u) {
+#if FELUCCA_KO
+            if(i<SAMPLER_PARTS)memset(ko_live[i],0,sizeof ko_live[i]);if(ko_song(t))ko_queue_stop(t,1);if(i==1)memset(ko_roll,0,sizeof ko_roll);
+#endif
             midi_forget_track(i);
             trk_all_off(t);
             t->nheld = 0;
             t->arp_phys = 0;
             arp_forget(t);
         }
+        if (FELUCCA_SAMPLER_ONLY && i>=SAMPLER_PARTS) continue;
         engine_block(t);                              /* engine switch: fade, then switch (voice.c) */
         /* ARP turned off, or HOLD released with no key down: drop the latched chord */
         if ((t->armp && !t->p[P_AMODE]) || (t->aholdp && !t->p[P_AHOLD] && !t->arp_phys)) {
@@ -1478,16 +1896,27 @@ static void events_block(uint32_t n)
                 seq_n = midi_clock_advance(fm1_ms);
         }
     }
+#if FELUCCA_KO
+    ko_live_tick(seq_n);ko_roll_tick(n);
+    ko_queue_tick(&trk[0]);
+#if FELUCCA_KO_DUAL
+    ko_queue_tick(&trk[2]);
+#endif
+#endif
     if (aud_req)
         seq_audition();                               /* (STEP PREVIEW: a step sounds, stopped) */
     chain_tick(clock_mode && chain.running ? midi_seq_preview(&trk[chain.clk], seq_n) : seq_n);
-    for (i = 0; i < NTRK; i++)
+    for (i = 0; i < MIX_PARTS; i++) {
+#if FELUCCA_KO
+        if (ko_seq_end(&trk[i]) && !chain.running) ko_end_tick(&trk[i],n); else
+#endif
         seq_tick(&trk[i], seq_n);
+    }
     if (cin_flush)
         cin_record();
     if (song.playing)
         click_tick(seq_n);
-    for (i = 0; i < NPART; i++) {
+    for (i = 0; i < MIX_PARTS; i++) {
         uint32_t arp_n = clock_mode ? midi_grid_advance(&midi_arp_grid[i], seq_n, (uint32_t)trk[i].p[P_ARATE]) : n;
         arp_step(&trk[i], arp_n, clock_mode && song.playing ? arp_n : n);
     }

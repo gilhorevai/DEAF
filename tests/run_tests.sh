@@ -50,6 +50,8 @@
 #                   autosave kept), a wrong CRC, an autosave between requests, SLOT B1..B32 loading the exact records,
 #                   empty bank slots skipped / refused, projects and user presets keeping a bank voice, stored SLOT values
 #                   (projects, user presets, motion) loading as before.
+# DEAF CHORD (tests/run_deaf_chord_tests.sh): src/deaf_*.c, CoralFlower's chord model / theory with their own tests, the
+#                   STRUM UP / DOWN plan and swing, the auto-bass, the CHORD track's step encoding (docs/DEAF-CHORDS.md).
 # CHORD (tests/chord_test.c): the chord keys (src/chord.c): diatonic triads / sevenths of several scales and roots,
 #                   the fixed shapes and voicings (at most 4 notes), names, MONO plays the root, a release ends
 #                   exactly what its key / MIDI note started, recording, the ARP, MIDI IN, kits ignore CHRD.
@@ -203,7 +205,8 @@ cd "$(dirname "$0")/.."
 OUT=build/host
 mkdir -p "$OUT"
 # the hardware layer: firmware/hal, then felucca-bsp (firmware/bsp: chip/, boards/fm1/), as tools/build.py
-HALI="-Ifirmware/hal -Ifirmware/bsp/chip -Ifirmware/bsp/boards/fm1 -Ifirmware/src"   # (src: uac_fir.h, which bsp/chip/usb.c includes)
+python3 tools/bsp_patch.py build/bsp    # DEAF: felucca-bsp with firmware/bsp-patches (docs/DEAF-BSP.md), first
+HALI="-Ifirmware/hal -Ibuild/bsp/chip -Ifirmware/bsp/chip -Ifirmware/bsp/boards/fm1 -Ifirmware/src"   # (src: uac_fir.h, which bsp/chip/usb.c includes)
 CC="${CC:-cc} -O1 -Wall -Wno-unused-function $HALI"
 fail=0
 run() { echo "== $1"; shift; "$@" || fail=1; }
@@ -211,6 +214,42 @@ run() { echo "== $1"; shift; "$@" || fail=1; }
 run "package flash boundaries (synthetic SDK)" python3 tests/fm1pkg_test.py
 run "package flash boundaries (Python -O, synthetic SDK)" python3 -O tests/fm1pkg_test.py
 run "#346 fm1_rescue accepts UC25HQ80 (B36014)" python3 tests/fm1_rescue_flash_ids_test.py
+$CC -w -DFELUCCA_SAMPLER_ONLY=1 -Ibuild/gen -Ifirmware/src -o "$OUT/ko_test" tests/ko_test.c -lm
+run "KO: pads, independent chops, one shots, compression, metadata and unchanged project format" "$OUT/ko_test"
+$CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/pigeon_chop_finish_test" tests/pigeon_chop_finish_test.c -lm
+run "sampler: per-chop tuning, gain and crossfades" "$OUT/pigeon_chop_finish_test"
+$CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/ko_chop_workflow_test" tests/ko_chop_workflow_test.c -lm
+run "sampler: nondestructive chop reset, history and edit audition" "$OUT/ko_chop_workflow_test"
+$CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/ko_playpoint_test" tests/ko_playpoint_test.c -lm
+run "sampler: independent playback points, original loop bounds and legacy metadata" "$OUT/ko_playpoint_test"
+$CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/ko_sequence_test" tests/ko_sequence_test.c -lm
+run "KO: 16 steps, sample-end timing, recording LEDs and all-key chops" "$OUT/ko_sequence_test"
+$CC -w -DFELUCCA_SAMPLER_ONLY=1 -DFELUCCA_KO_DUAL=1 -Ibuild/gen -Ifirmware/src -o "$OUT/pigeon_sequence_boot_test" tests/ko_sequence_test.c -lm
+run "sampler: restored sample-end playback before opening SEQ" "$OUT/pigeon_sequence_boot_test"
+$CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/pigeon_ui_test" tests/pigeon_ui_test.c -lm
+run "sampler: partial drawing, playback follow, step divisions and K1 response" "$OUT/pigeon_ui_test"
+$CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/ko_arrange_test" tests/ko_arrange_test.c -lm
+$CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/ko_voice_budget_test" tests/ko_voice_budget_test.c -lm
+run "sampler: eight song plus four drum voices, track selection and SAVE" "$OUT/ko_voice_budget_test"
+$CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/pigeon_ui_isolation_test" tests/pigeon_ui_isolation_test.c -lm
+run "sampler: legacy UI excluded, stale state repaired, panel navigation isolated" "$OUT/pigeon_ui_isolation_test"
+$CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/ko_copy_test" tests/ko_copy_test.c -lm
+run "sampler: whole chop copy, swap, move and undo" "$OUT/ko_copy_test"
+$CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/browser_controller_test" tests/browser_controller_test.c -lm
+run "sampler: FM1 browser panel lease, snapshots, timeout and release" "$OUT/browser_controller_test"
+run "sampler: pattern copy/paste, next-bar launches, arrangement and mixer" "$OUT/ko_arrange_test"
+$CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/pigeon_workflow_test" tests/pigeon_workflow_test.c -lm
+run "sampler: direct edit, pad settings, performance FX and arrangement tools" "$OUT/pigeon_workflow_test"
+$CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/pigeon_expansion_test" tests/pigeon_expansion_test.c -lm
+run "sampler: envelopes, chop operations, quantization, choke and recording preferences" "$OUT/pigeon_expansion_test"
+$CC -w -DFELUCCA_SAMPLER_ONLY=1 -DFELUCCA_KO_DUAL=1 -Ibuild/gen -Ifirmware/src -o "$OUT/pigeon_performance_test" tests/pigeon_performance_test.c -lm
+run "sampler: tap/loop tempo, pitch/nudge/conditions, rolls, chop groups and alternate layouts" "$OUT/pigeon_performance_test"
+run "sampler: independent imports and complete archive integrity" python3 tests/pigeon_library_test.py
+run "KO kit upload: exact zones and pad order" python3 tests/ko_upload_test.py
+run "factory hip-hop kit: 16 pads, levels, and a bank the validator accepts" python3 tests/hiphop_kit_test.py
+$CC -w -o "$OUT/lcd_audio_test" tests/lcd_audio_test.c
+run "LCD: DMA pixel order and bounded sample refill gaps during redraw" "$OUT/lcd_audio_test"
+run "DEAF chord core: CoralFlower chords + theory, strum, auto-bass, CHORD step encoding" sh tests/run_deaf_chord_tests.sh
 
 $CC -o "$OUT/storage_test" tests/storage_test.c
 $CC -Ibuild/gen -Ifirmware/src -o "$OUT/signed_audio_scaling_test" tests/signed_audio_scaling_test.c -lm
@@ -284,7 +323,9 @@ done
 $CC -DOWN_PKG=1 -o "$OUT/ota_test" tests/ota_test.c
 run "M-UPGRADE entry (own loader)" "$OUT/ota_test" build/deaf.fwsc
 
-head -c 200000 build/felucca.bin > "$OUT/old_app.bin"
+# A legacy-layout fixture must not contain the modern KOPOOL2 boot stub.
+# This deterministic synthetic body is never executed by the loader simulation.
+python3 -c 'import pathlib,sys; pathlib.Path(sys.argv[1]).write_bytes(bytes(range(256))*781 + bytes(range(64)))' "$OUT/old_app.bin"
 python3 tools/fm1pkg_make.py "$OUT/old_app.bin" build/loader/ota.bin "$OUT/old.fwsc" >/dev/null
 $CC -o "$OUT/ldr_test" tests/ldr_test.c
 run "update loader: other app -> this build" "$OUT/ldr_test" "$OUT/old.fwsc" build/deaf.fwsc
@@ -558,6 +599,8 @@ else
     done
     $SCC -DTIMER5_SYNTH_TEST=1 -o "$A/timer5_cc_clock_test" tests/timer5_midi_test.c -lm
     run "ASan/UBSan: TRS clock under learned CC load during audio" "$A/timer5_cc_clock_test"
+    $SCC -DFELUCCA_SAMPLER_ONLY=1 -DFELUCCA_KO_DUAL=1 -o "$A/pigeon_performance_test" tests/pigeon_performance_test.c -lm
+    run "ASan/UBSan: sampler performance profile" "$A/pigeon_performance_test"
     $SCC -o "$A/fuzz_ed" tests/fuzz_ed.c -lm
     run "ASan/UBSan fuzz: editor SysEx and raw USB-MIDI packets (20000, seed 7)" "$A/fuzz_ed" 20000 7
     $SCC -o "$A/fuzz_proj" tests/fuzz_proj.c -lm
@@ -576,6 +619,7 @@ run "installer CLI (fm1_install.py) against a simulated FM-1" python3 tests/inst
 if command -v node >/dev/null 2>&1; then
     run "web pages: editor protocol + samples, package builder, update protocol" node web/test_web.mjs
     run "web backup: capture, validation before writes, restore order" node web/test_backup.mjs
+    run "browser MIDI and FM1 panel permissions, routing and release" node web/emu/controller-test.mjs
 else
     echo "== skip web tests (no node)"
 fi

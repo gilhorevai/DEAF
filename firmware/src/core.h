@@ -12,6 +12,49 @@
 #define NPART 4                  /* synth parts: tracks 1..4 */
 #define NTRK NPART               /* tracks (the formats and the protocol count these): every track is a part */
 #define NSTEP 64
+#ifndef FELUCCA_KO
+#define FELUCCA_KO 0             /* optional sampler interface; ordinary Felucca is unchanged */
+#endif
+#ifndef FELUCCA_SAMPLER_ONLY
+#define FELUCCA_SAMPLER_ONLY 0
+#endif
+#if FELUCCA_SAMPLER_ONLY && !FELUCCA_KO
+#error "Sampler-only profile requires KO"
+#endif
+#ifndef FELUCCA_KO_DUAL
+#define FELUCCA_KO_DUAL 0
+#endif
+#if FELUCCA_KO_DUAL && !FELUCCA_KO
+#error "Two-song profile requires KO"
+#endif
+#ifndef FELUCCA_KO_MAINT
+#define FELUCCA_KO_MAINT 0
+#endif
+#ifndef FELUCCA_USB_SAMPLE
+#define FELUCCA_USB_SAMPLE 0
+#endif
+#ifndef FELUCCA_KO_SCRATCH
+#define FELUCCA_KO_SCRATCH 1 /* optional deck; 0.5 product reserves its memory for USB sampling */
+#endif
+/* DEAF: 1.8's AFTERTOUCH (keytouch.c, its three track parameters) is not in the sampler profile: its parameter bytes
+ * hold the sampler's per-note timing locks (P_NOTE0..P_NOTE3) */
+#define FELUCCA_AT (!FELUCCA_KO)
+/* DEAF: PIGEON's sampler tracks are 1..2 (3 with KO_DUAL); track 4 stays free for the CHORD track */
+#define SAMPLER_PARTS (FELUCCA_KO_DUAL ? 3u : 2u)
+#define UI_TRACK_COUNT (FELUCCA_SAMPLER_ONLY ? SAMPLER_PARTS : NTRK)
+/* the parts the audio mixes (fx.c mix_block); DEAF phase 2: the CHORD track (track 4) joins them */
+#define MIX_PARTS (FELUCCA_SAMPLER_ONLY ? SAMPLER_PARTS : NPART)
+#include "project_identity.h"
+#include "../hal/ko_layout.h"
+#if FELUCCA_KO_STORAGE && !FELUCCA_KO
+#error "KO storage requires FELUCCA_KO=1"
+#endif
+#if FELUCCA_KO_STORAGE && !defined(FELUCCA_WEB) && ((defined(FELUCCA_FLASH) && !FELUCCA_FLASH) || (defined(FELUCCA_OTA) && !FELUCCA_OTA))
+#error "KO storage requires flash storage and the editor upload protocol"
+#endif
+#if FELUCCA_KO && defined(FELUCCA_SLICE) && !FELUCCA_SLICE
+#error "KO requires the SLICE engine"
+#endif
 #define HALF_FRAMES 128          /* I2S half buffer: 2.9 ms at 44.1 kHz (a key waits 0..1 half, then plays 1 half later) */
 #ifndef FELUCCA_SLICE
 #define FELUCCA_SLICE 1          /* the SLICE engine (eng_slice.c), engine 13; FELUCCA_SLICE=0 builds without it */
@@ -39,7 +82,7 @@
                                                          * numbers */
 #define ENGI_ADPCM 14u
 #define ENGI_DIGITAL 1u          /* reserved without FELUCCA_FM4: never selectable (eng_ok), its sounds load as FM6 */
-#define NENG_SHOWN (NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
+#define NENG_SHOWN (FELUCCA_SAMPLER_ONLY ? 2 : NENGINES - !FELUCCA_FM4)   /* the engines one can pick: PRESETS, the EDIT layer, the editor,
                                                 * in the display order of engines.c ENGINE_ORDER */
 #define UP_SLOTS 32u             /* user presets (upreset.c) */
 
@@ -78,10 +121,22 @@ enum {                          /* per-track parameters */
     P_ITYPE, P_IA, P_IB, P_IC, P_IMIX,         /* 1.5 (#78, #177): the INSERT, its TYPE, three values and MIX (fx.c) */
     P_FTYPE,                                   /* 1.5 (#104): ANALOG's filter TYPE, LP (as before) / BP / HP (eng_analog.c) */
     P_ESYNC,                                   /* 1.5 (#175): ENV SYNC: ATK DEC REL as note values of the tempo (voice.c) */
+#if FELUCCA_KO
+    /* DEAF (from PIGEON v0.4): per-note timing locks. FUN10 has room for only one of these and 1.8's AFTERTOUCH,
+     * so the sampler profile stores these four in their place (115 parameters, PIGEON's project layout) and builds
+     * without AFTERTOUCH (FELUCCA_AT 0) */
+    P_NOTE0, P_NOTE1, P_NOTE2, P_NOTE3,
+#else
     P_ATSNS, P_ATDST, P_ATAMT,                 /* 1.8: AFTERTOUCH: the keys' pressure (keytouch.c) and its routing (mod.c) */
+#endif
     P_E0, P_E1, P_E2, P_E3, P_E4, P_E5, P_E6, P_E7,
     P_COUNT
 };
+#if FELUCCA_KO
+#define KO_NOTE_PARAM(id) ((id) >= P_NOTE0 && (id) <= P_NOTE3)   /* (PIGEON: a step's note metadata, never automation) */
+#else
+#define KO_NOTE_PARAM(id) 0
+#endif
 
 enum {                          /* global parameters */
     G_BPM, G_SWING, G_CLOCK, G_TUNE,
@@ -170,7 +225,7 @@ typedef struct {                 /* acid-style step: up to 4 notes (POLY), time,
     uint8_t vel;
     uint8_t hit;                 /* bit l: lane l hits (its GM note, on any engine): the DRUM grid */
     uint8_t acc;                 /* bit l: that hit is accented (velocity 127) */
-    uint8_t probability;         /* 0 = legacy 100%; 1..100 = percent, 101 = silent; 1.5.5: 102..112 a condition */
+    uint8_t probability;         /* 0 = legacy 100%; 1..100 = percent, 101 = silent; 102.. a condition (below) */
 } step_t;
 typedef struct {                 /* a step as formats 1..4 (projects to FUN4) stored it: no hits */
     uint8_t note[4];
@@ -178,6 +233,19 @@ typedef struct {                 /* a step as formats 1..4 (projects to FUN4) st
 } step8_t;
 
 /* Probability keeps zero-initialized and legacy patterns at 100%. */
+#if FELUCCA_KO
+/* DEAF sampler profile: PIGEON's conditions, 102..116 (PIGEON projects keep their meanings): 1 every second, 2 every
+ * fourth, 3 first pass, 4 after first, 5..13 1:2 2:2 1:3 2:3 3:3 1:4 2:4 3:4 4:4, 14 FILL, 15 !FILL (seq.c
+ * ko_condition_pass). Felucca's names below map onto them so its editor and lists keep working */
+#define KO_CONDITIONS 15u
+#define KO_PROB_MAX (101u+KO_CONDITIONS)
+static uint32_t step_condition(const step_t *s) {return s->probability>=102u && s->probability<=KO_PROB_MAX ? s->probability-101u:0u;}
+static void step_set_condition(step_t *s,uint32_t c) {s->probability=(uint8_t)(c?101u+(c>KO_CONDITIONS?KO_CONDITIONS:c):0u);}
+#define COND_FIRST 102u
+#define NCOND KO_CONDITIONS
+#define COND_FILL 14u
+#define COND_NFILL 15u
+#else
 /* 1.5.5 (#209): CONDITIONS, in the chance byte's free values (no format change): COND_FIRST + c - 1 is condition c
  * (1..NCOND): a:b (1:2 2:2 1:3 2:3 3:3 1:4 2:4 3:4 4:4) plays on loop a of every b of its track (seq.c seq_cond), FILL
  * while FILL is held (GLO + E4), !FILL while not. A step has a chance or a condition (one byte): a condition plays at
@@ -187,6 +255,8 @@ typedef struct {                 /* a step as formats 1..4 (projects to FUN4) st
 #define NCOND 11u
 #define COND_FILL 10u                    /* FILL, NOT FILL: the last two */
 #define COND_NFILL 11u
+#define KO_PROB_MAX (COND_FIRST + NCOND - 1u)
+#endif
 #define CHANCE_V_MAX (100u + NCOND)
 static uint32_t step_cond(const step_t *s)   /* its condition 1..NCOND, 0 none */
 {
@@ -314,15 +384,19 @@ typedef struct track {
     uint8_t tail;                /* blocks to mix after the last voice (the DIST / INSERT tail) */
     uint8_t ins_run;             /* the INSERT still sounds (fx.c track_insert: its wet share above 0) */
     uint8_t cond_loop;           /* 1.5.5 (#209): the loop of its LEN playing (0..COND_LOOPS - 1, seq.c seq_tick) */
+/* (DEAF: the sampler profile's P_COUNT is one more than AFTERTOUCH's three: 2 bytes less pad) */
+#ifndef RSV_KO
+#define RSV_KO (FELUCCA_KO ? 4 : 0)   /* (the KO build: P_NOTE0..3 in place of AFTERTOUCH, one more parameter; the uint32s after it realign) */
+#endif
 #if FELUCCA_CPU2
     /* the second core: a part's render state, its own, so the two cores' parts share nothing (fx.c mix_block); in
      * the pad that keeps sizeof(track_t) a multiple of 16 (14 bytes before) */
     uint8_t lfo_wrap;            /* the LFO's phase wrapped this block: its S&H is drawn after the parts (voice.c) */
     uint32_t esync_k[3];         /* ATK's step, DEC's and REL's coefficient (Q16) this block (voice.c esync_coef) */
     uint8_t spread_on;           /* SPREAD this block (fx.c mix_part, voice.c track_render) */
-    uint8_t rsv_sz[15];          /* (sizeof(track_t) a multiple of 16: below; 1.8's AFTERTOUCH grew it by 14) */
+    uint8_t rsv_sz[15 - RSV_KO]; /* (sizeof(track_t) a multiple of 16: below; 1.8's AFTERTOUCH grew it by 14) */
 #else
-    uint8_t rsv_sz[12];          /* (sizeof(track_t) a multiple of 16: below; 1.8's AFTERTOUCH took 2 of it) */
+    uint8_t rsv_sz[12 - RSV_KO]; /* (sizeof(track_t) a multiple of 16: below; 1.8's AFTERTOUCH took 2 of it) */
 #endif
     int16_t armp, aholdp;        /* P_AMODE / P_AHOLD as last seen by the ISR */
     /* engine switch (voice.c engine_block): the old engine's voices fade out, then it switches */
@@ -368,7 +442,6 @@ typedef struct {
 
 static track_t trk[NTRK];        /* the instrument: four parts */
 static song_t song;
-#define TSEL (&trk[song.sel])    /* the selected track */
 /* MIDI IN TRACK: track i's channel 0..15, MCH_OMNI or MCH_OFF (song.mch), and set */
 static inline uint32_t mch_get(uint32_t i)
 {
@@ -376,6 +449,10 @@ static inline uint32_t mch_get(uint32_t i)
     return v < 16u ? (v + i) & 15u : v < MCH_N ? v : (i & 15u);
 }
 static inline void mch_set(uint32_t i, uint32_t ch) { song.mch[i % NTRK] = (uint8_t)(ch < 16u ? (ch - i) & 15u : ch < MCH_N ? ch : 0u); }
+#if FELUCCA_KO
+#include "ko_state.h"
+#endif
+#define TSEL (&trk[song.sel])    /* the selected track */
 
 /* SWING of a track's step clock: the track's own plus the global one, at most 100 (#31). The sequencer
  * (seq.c step_samples) and the SLICER (slicer.c sl_enter) both time steps with it. At 100 the even

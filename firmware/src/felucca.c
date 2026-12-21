@@ -59,9 +59,24 @@
 #if FELUCCA_OTA && !FELUCCA_FLASH
 #error "FELUCCA_OTA needs FELUCCA_FLASH"
 #endif
+#if defined FELUCCA_USB_SAMPLE && FELUCCA_USB_SAMPLE
+#error "FELUCCA_USB_SAMPLE: PIGEON's USB sampler is not ported to felucca-bsp 1.8.5 yet (docs/DEAF-PHASE1.md)"
+#endif
 
 /* ------------------------------------------------------------- HAL --- */
 #include <stdint.h>
+#include "ko_layout.h"           /* (hal/, from PIGEON) the sampler's flash layout; FELUCCA_KO_STORAGE's default */
+#if FELUCCA_KO_STORAGE
+/* felucca-bsp's flash policy for the sampler layout (PIGEON patched fm1_flash.h for it; 1.8.5's BSP has the hooks):
+ * the plain (unencrypted) window from the bank's appended tail up, and the writable regions: Felucca's store, the
+ * globals, the autosave, XDATA1 (the bank's top part, the FM6 voice bank), the OTA staging, and the bank's two lower
+ * parts. Not the app's last sectors below KO_APP_HI (the boot marker) nor cfg_tool's sector at 0x92000 */
+#define FL_APP_END KO_GROW_LO
+#define FM1_FLASH_WRITE_REGIONS(X) \
+    X(FL_DATA_LO, FL_DATA_HI) X(FL_GLOB_LO, FL_GLOB_HI) X(FL_AUTO_LO, FL_AUTO_HI) \
+    X(FL_XDATA1_LO, FL_XDATA1_HI) X(FL_OTA_LO, FL_OTA_HI) \
+    X(KO_GROW_LO, KO_EXTRA_HI) X(KO_APP_HI, KO_APP_DATA_HI)
+#endif
 #include "fm1_time.h"
 #include "fm1_sys.h"
 #include "fm1_irq.h"
@@ -86,6 +101,13 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 #include "../bsp/chip/libc.c"
 #include "lcd.c"
 #include "gfx.c"
+#include "hud.c"                /* DEAF: the BUNKER HUD chrome (panels, rivets, hazard, gauges, logo) */
+#include "hud_fx.c"             /* DEAF: the RANGE FX (event ring, effect pool, dirty-rect drawing; not wired yet) */
+#include "deaf_theory.c"         /* DEAF chord core (docs/DEAF-CHORDS.md): pure logic, not called by the sequencer yet */
+#include "deaf_chord.c"
+#include "deaf_strum.c"
+#include "deaf_bass.c"
+#include "deaf_chordstep.c"
 
 /* ----------------------------------------------------------- sound --- */
 #include "core.h"
@@ -97,7 +119,20 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 #include "fx.c"
 
 /* ------------------------------------------------- MIDI, sequencer --- */
+#ifndef PIGEON_READER
+#define PIGEON_READER FELUCCA_SAMPLER_ONLY      /* (PIGEON) the screen reader's announcements over SysEx (pigeon_reader.c) */
+#endif
+#if PIGEON_READER
+#define SXQ 128u                                /* (PIGEON) a whole 240-character announcement without waiting */
+#endif
 #include "../bsp/chip/usb.c"
+#if FELUCCA_KO && !FELUCCA_USB_SAMPLE
+/* DEAF phase 1: PIGEON's USB sampler (recording the computer's audio) needs its EP4 OUT stream in felucca-bsp usb.c,
+ * not ported: 1.8.5's BSP has its own USB audio output (FELUCCA_UAC_OUT) to build it on (docs/DEAF-PHASE1.md). The
+ * sampler's ring is here with nothing feeding it: usb_sample.alt stays 0, the page says SELECT USB AUDIO OUT */
+#include "usb_sample_rx.h"
+static int usb_sample_hw_begin(void) { return usb_sample_begin(); }
+#endif
 #if FELUCCA_UART
 #include "midi_uart.c"
 #endif
@@ -118,6 +153,10 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 
 /* --------------------------------------------- storage, update, editor --- */
 #if FELUCCA_FLASH
+#if FELUCCA_USB_SAMPLE
+#include "usb_sample_flash.h"
+#define FL_PROGRAM_POLL() usb_sample_flash_poll()
+#endif
 #include "fm1_flash.h"
 #include "storage_hw.c"
 #include "storage.c"
@@ -125,7 +164,7 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 #include "upreset.c"             /* user presets (RAM mirror; flash with FELUCCA_FLASH) */
 #include "project.c"
 #if FELUCCA_OTA
-#include "../bsp/chip/ota.c"
+#include "ota.c"                 /* felucca-bsp chip/ota.c, DEAF-patched: build/bsp/chip (tools/bsp_patch.py) */
 #include "ota_hw.c"
 #include "editor.c"              /* web editor SysEx (needs the OTA SysEx plumbing) */
 #endif
@@ -133,5 +172,22 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 #include "console.c"
 #endif
 #include "keytouch.c"           /* 1.8 AFTERTOUCH: the keys' pressure (MPL-2.0, from fm1-base) */
+#if PIGEON_READER
+static int ann_wire_send(const uint8_t *p,uint32_t n)
+{
+    if(!usb.config || usb.suspended || SXQ-(so_w-so_r)<(n+2u)/3u)return -1;
+    int rc=ota_wire_send(p,n);if(!rc)pr_wire_sent++;return rc;
+}
+#include "pigeon_reader.c"
+#endif
 #include "master.c"              /* the MASTER pot (#137: read before the audio starts) */
+#if FELUCCA_KO_STORAGE                   /* (PIGEON: with FELUCCA_USB_SAMPLE; the bank's tools need them without it) */
+#if FELUCCA_KO_MAINT
+#include "ko_reclaim.c"
+#endif
+#include "ko_usb_sample.c"
+#if FELUCCA_KO_MAINT
+#include "ko_collect.c"
+#endif
+#endif
 #include "main.c"

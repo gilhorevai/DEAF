@@ -42,6 +42,7 @@ static uint32_t cur_fam(void) { return ui.home ? FAM_HOME : cur_page()->fam; }
 
 /* 1.8 AFTERTOUCH: SENS turned on (ui_input.c): with no DEST yet, the engine's (CUT; DRUM, whose hits have no
  * filter, DIST), AMT +32; and the note that only F3 .. C5 sense pressure (the top seven keys have no converter) */
+#if FELUCCA_AT
 static void at_turn_on(track_t *t)
 {
     if (!t->p[P_ATDST]) {
@@ -50,6 +51,7 @@ static void at_turn_on(track_t *t)
     }
     ui_message("AT: F3-C5 KEYS ONLY");
 }
+#endif
 
 static int layer_set_open(void);                       /* (ui_layer.c) */
 /* the OCT LEDs, bit 0 OCT- lit, bit 1 OCT+ lit, OCT_BREATH OCT+ breathing (can be pressed: dark .. ~60 %,
@@ -303,7 +305,7 @@ static uint32_t step_leds(void)
 static int keys_own(void)
 {
     return (name_on() && !ui.menu) || ui.layer || grid_on()
-#if FELUCCA_SLICE
+#if FELUCCA_SLICE && !FELUCCA_SAMPLER_ONLY
            || (!ui.menu && !name_on() && slice_page_on())
 #endif
         ;
@@ -368,14 +370,44 @@ static int idle_leds(void)
 /* the key LEDs, bit k = key k: NAME's keys, the layer's map, the DRUM grid, else the keys held and the notes
  * the selected track's sequencer, ARP and MIDI IN play, on STEP while stopped the cursor step's notes (#89; and
  * on SLICES the keys of the selected slice; on SONG the key of the cell's slot, 1.2) */
+#if FELUCCA_KO
+static uint32_t ko_key_leds(void)
+{
+    if(ko.view==8 || ko.view==9) {
+        static const uint8_t keys[4]={0,2,4,6};uint32_t led=0;
+        uint32_t active=chain.running ? chain.lane[0] : ko_pattern_sel;
+        if(active<4u) led|=1u<<keys[active];
+        if(ko_launch_pending<4u && (ui.frame&8u)) led|=1u<<keys[ko_launch_pending];
+        return led;
+    }
+
+    static const uint8_t white[16]={0,2,4,6,7,9,11,12,14,16,18,19,21,23,24,26};
+    if(ko_seq_on(TSEL) && ((song.rec>>song.sel)&1u)) {
+        uint32_t step=song.playing ? TSEL->seq_idx&15u : ko_seq[song.sel].cursor;
+        return 1u<<white[step];
+    }
+    uint32_t mask=0;
+    for(uint32_t k=0;k<27;k++) {
+        uint32_t note=kb_map(TSEL,k);if(note>127) continue;
+        for(uint32_t i=0;i<NVOICE;i++) {
+            const voice_t *v=&TSEL->v[i];
+            if(v->active && v->note==note && (!ko_song(TSEL) || v->s[6]==1)) {mask|=1u<<k;break;}
+        }
+    }
+    return mask;
+}
+#endif
 static uint32_t key_leds(uint32_t *br)                 /* (*br: a layer's keys that breathe, layer_leds) */
 {
     uint32_t c;
     if (br)
         *br = 0;
+#if FELUCCA_KO
+    if(ko_home()) return ko_key_leds();
+#endif
     c = name_on() && !ui.menu ? name_leds() : ui.layer ? layer_leds(br) : grid_on() ? grid_leds() :
                  (fm1_in.notes & ~kb_layer) | play_leds() | step_leds() | (song_keys_on() ? song_leds() : 0u);
-#if FELUCCA_SLICE
+#if FELUCCA_SLICE && !FELUCCA_SAMPLER_ONLY
     if (!ui.layer && !ui.menu && !name_on() && slice_page_on())
         c |= slice_leds();                              /* SLICES: and the keys of the selected slice */
 #endif
@@ -466,6 +498,11 @@ static void ui_leds(void)
     }
     if (song.playing || (seq_counting() && cin_pos < click_beat_len() / 4u))   /* counting in: green on each beat */
         nl[LED_PLAY_GREEN >> 3] |= (uint8_t)(1u << (LED_PLAY_GREEN & 7u));
+#if FELUCCA_SAMPLER_ONLY
+    /* REC is a transport safety indicator, never inverted or suppressed by a layer. */
+    led_clear(nl,panel.btn[B_REC]);led_clear(nb,panel.btn[B_REC]);
+    led_put(nl,panel.btn[B_REC],song.rec!=0u);
+#endif
     fm1_led_dim_level(mode == LEDS_DIM_LO || inv == 1u);   /* (INV LO: the darker mid level, ~8 %; HI ~12.5 %) */
     for (c = 0; c < FM1_NCOL; c++) {
         fm1_led_dim[c] = nd[c];
@@ -488,10 +525,10 @@ static void ui_leds(void)
  * ui.enc_t[role]: bits 0..23 the ms of its last read, bit 24 its direction (+1), 25..31 its ms per detent (127 slow) */
 #define ACC_GAP 40u
 #define ACC_RATE 50u
-static int32_t accel(uint32_t role, int32_t s, int32_t range)
+static int32_t accel_speed(uint32_t role, int32_t s, int32_t range)
 {
     uint32_t now = fm1_ms & 0xFFFFFFu, st = ui.enc_t[role], up = s > 0, pi = st >> 25, a, i, m = 1;
-    if (!(ui_prefs & PREF_ACCEL) || range <= 32 || !s)
+    if (range <= 32 || !s)
         return s;
     a = (uint32_t)(s < 0 ? -s : s);
     i = ((now - st) & 0xFFFFFFu) / a;                   /* ms per detent of this read */
@@ -504,6 +541,10 @@ static int32_t accel(uint32_t role, int32_t s, int32_t range)
     }
     ui.enc_t[role] = now | up << 24 | (i ? i : 1u) << 25;
     return s * (int32_t)m;
+}
+static int32_t accel(uint32_t role, int32_t s, int32_t range)
+{
+    return ui_prefs & PREF_ACCEL ? accel_speed(role, s, range) : s;
 }
 
 /* MIXER page: KNOB 1 LEVEL, 2 PAN, 3 REV send, 4 MUTE of the selected track (right = ON, left = OFF: the
@@ -594,6 +635,14 @@ static int rec_tap(void)                                /* 1: the arming changed
 {
     uint8_t bit = (uint8_t)(1u << song.sel);
     uint32_t f;
+#if FELUCCA_KO
+    if(ko.on && ui.home && song.sel<SAMPLER_PARTS && song.sel!=1 && ko.view==20 && !ui.menu && !ui.confirm && !name_on() && (!ui.layer || ui.ly==LAYER_REC)){
+        if(transport_busy() || voices_busy())ui_message("STOP / RELEASE TO COPY");
+        else ui_message(ko_copy_full(ko_copy_chop)?"CHOP COPIED TO KEY":"CANNOT COPY CHOP");
+        ui.force=1;return 0; /* command handled: do not arm REC double-tap layer locking */
+    }
+    if(ko_home() && (ko.view==8 || ko.view==9 || ko.view==18 || ko.view==22)) {ko_pattern_save();return 1;}
+#endif
     if (chain_busy()) {
         ui_message("STOP TO RECORD");
         return 0;
@@ -608,6 +657,11 @@ static int rec_tap(void)                                /* 1: the arming changed
     TSEL->rh_n = TSEL->rskip_n = 0;
     ui.entry_open = 0;
     motion_unguard(f);
+#if FELUCCA_KO
+    if(song.sel<SAMPLER_PARTS)memset(&ko_entry[song.sel],0,sizeof ko_entry[song.sel]);
+    if(ko_song(TSEL) && (song.rec&bit)){fm1_irq_off();ko_queue_stop(TSEL,1);fm1_irq_on();}
+    if(ko_home() && ko.view==7 && !song.playing && !seq_counting()) {ui.force=1;ui_message(song.rec&bit ? "KEYS WRITE STEPS" : "RECORD OFF");return 1;}
+#endif
     ui.force = 1;                                     /* also refresh the status on MENU / ABOUT */
     if ((song.rec & bit) && !song.playing && !seq_counting() && roll_on()) {
         ui_message(ui_prefs2 & (PREF_CHORD_ADD >> 16) ? "KEYS ADD TO STEP" : "KEYS WRITE STEPS");   /* step recording:
@@ -994,6 +1048,9 @@ static void edit_param(uint32_t slot, int32_t steps)
     const page_t *pg = cur_page();
     const param_desc_t *d;
     int32_t v;
+#if FELUCCA_SAMPLER_ONLY
+    if (!page_over || slot>=4 || (pg->graph!=GR_SCALE && pg->graph!=GR_STEPS)) return;
+#else
     if (pg->graph == GR_EVENTS) {                         /* AUTOMATION (ui_events.c) */
         ev_knob(slot, steps);
         return;
@@ -1050,7 +1107,7 @@ static void edit_param(uint32_t slot, int32_t steps)
         }
         return;
     }
-#if FELUCCA_SLICE
+#if FELUCCA_SLICE && !FELUCCA_SAMPLER_ONLY
     if (pg->graph == GR_SLICES && slot < 2u) {           /* SLICES: KNOB 1 the marker, 2 moves it (ui_slice.c) */
         if (slice_page_ok())                              /* (the engine changed before ui_draw left the page) */
             slice_knob(slot, steps);
@@ -1091,12 +1148,15 @@ static void edit_param(uint32_t slot, int32_t steps)
         mod_ui_slot = (uint8_t)clamp((int32_t)mod_ui_slot + (steps > 0 ? 1 : -1), 0, 3);
         return;
     }
+#endif
     d = page_desc(pg, slot, &vp);
     if (!d || !vp || d->max == d->min)
         return;
     v = param_turn(d, *vp, accel(EN_K1 + slot, steps, d->fmt == F_ENUM ? 0 : d->max - d->min));
+#if FELUCCA_AT
     if (vp == &TSEL->p[P_ATSNS] && !*vp && v)             /* AFTERTOUCH on (1.8): the engine's routing, if none */
         at_turn_on(TSEL);
+#endif
     *vp = (int16_t)v;
     if (pg->scope != SC_GLOBAL) {
         motion_capture(TSEL, (uint32_t)(vp - TSEL->p), *vp);
@@ -1138,7 +1198,7 @@ static void act_do(void)
             pat_load_ui(TSEL, pat_pick());
         return;
     }
-#if FELUCCA_SLICE
+#if FELUCCA_SLICE && !FELUCCA_SAMPLER_ONLY
     if (cur_page()->graph == GR_SLICES) {                 /* SPLIT / JOIN: stays picked (split again, join again) */
         if (slice_page_ok())
             slice_act(c);
@@ -1334,6 +1394,7 @@ static void seq_entry(uint32_t pressed)
  *   HOME, PRESETS and every other page (EDIT, ENV, LFO, FX, SCL, ARP, MIXER, CLOCK, ...): the selected track's
  *     sound, one list over every engine, then the used user presets (preset_step). A sound load keeps the steps
  *     (SAVE held undoes it). Up to 1.0.3 it did that on HOME and PRESETS only */
+#if !FELUCCA_SAMPLER_ONLY
 static void presets_turn(int32_t s)
 {
     const page_t *pg = cur_page();
@@ -1360,6 +1421,8 @@ static void presets_turn(int32_t s)
         preset_step(s);
     }
 }
+
+#endif
 
 /* HOME / REC / SAVE: tap on release, hold 0.7 s fires once. t0 = press time | 1,
  * bit 1 = fired (or swallowed: then the release is no tap either) */
@@ -1391,9 +1454,6 @@ static void layer_show(void);
 static void layer_tap(uint32_t l);
 static void layer_keys(uint32_t keys);
 static void layer_knob(uint32_t k, int32_t s);
-static void fx_map_sync(void);
-static void fx_assign(int32_t s);
-static void fx_default(void);
 static int layer_play(void);
 static int layer_set_open(void);
 static uint32_t layer_oct(uint32_t pressed, uint32_t oct);
@@ -1404,9 +1464,145 @@ static void layer_lock_input(uint32_t pressed);
 
 /* a page button let go (they act on release; a layer's own button: layer_gesture). 1: it acted (EDIT on STEP, USER,
  * PROJECT, AUTOMATION) instead of opening a page */
+static int ko_resize_pattern(track_t *t,int twice);
+static void ko_euclid_pattern(track_t *t,uint32_t hits,uint32_t cycle,uint32_t rot);
 static int page_tap(uint32_t b)
 {
     uint32_t f;
+#if FELUCCA_SAMPLER_ONLY
+    if(ko_home() && ko.view==9 && b==B_FX){ko_scene_capture();return 1;}
+#endif
+#if FELUCCA_USB_SAMPLE
+#if FELUCCA_KO_MAINT
+    if(ko_home() && song.sel!=1 && ko.view==20 && b==B_SCL){if(ko_keep_crc[ko_id()]!=ko.song_crc){ko_keep_mask[ko_id()]=0;ko_keep_crc[ko_id()]=ko.song_crc;}ko_keep_target=(uint8_t)ko_id();ko_keep_confirm=0;ko.view=34;ui.force=1;return 1;}
+    if(ko_home() && ko.view==34){
+        if(b==B_REC){ko_keep_mask[ko_id()]^=1u<<ko.selected;ko_keep_confirm=0;}
+        else if(b==B_SCL){if(ko_keep_confirm)ko_keep_apply();else ko_keep_confirm=1;}
+        else if(b==B_LFO){if(ko_keep_confirm)ko_keep_confirm=0;else ko.view=20;}
+        else if(b==B_ENV || b==B_HOME){ko_keep_confirm=0;ko.view=0;}
+        ui.force=1;return 1;
+    }
+#endif
+    if(ko_home() && ko.view==33){
+        if(b==B_ENV){if(ko_usb.state==1)ko_usb_stop();else if(ko_usb.state==4){ko_usb.preview=0;ko_usb.state=6;}else if(ko_usb.state==6){ko_usb_discard();ko_usb_start();}else if(!ko_usb.state)ko_usb_start();}
+        else if(b==B_PLAY)ko_usb_audition();
+        else if(b==B_SCL){
+#if FELUCCA_KO_MAINT
+            if(!ko_usb.state){if(ko_rec_options.reclaim){ko_rec_options.reclaim=0;ko_reclaim();}else ko_rec_options.reclaim=1;}
+            else
+#endif
+            ko_usb_save();
+        }
+        else if(b==B_LFO){ko_rec_options.reclaim=0;if(ko_usb.state>=5)ko_usb.state=4;else ko_usb_discard();}
+        else if((b==B_FX || b==B_HOME) && !ko_usb.state)ko.view=5;
+        ui.force=1;return 1;
+    }
+    if(ko_home() && ((ko.view==5 && song.sel!=1) || (ko.view==16 && song.sel==1)) && b==B_FX){
+        if(transport_busy() || voices_busy() || song.rec){ui_message("STOP / RELEASE KEYS");return 1;}
+        ko.view=33;ui.force=1;return 1;
+    }
+#endif
+#if FELUCCA_KO
+    if(ko_home() && (ko.view==7 || ko.view==14 || ko.view==24 || ko.view==31) && b==B_ARP) return 1; /* momentary FILL */
+    if(ko_home() && ko.view==22 && b==B_FX){ko.view=32;ko_human_vel=(uint8_t)clamp(TSEL->p[P_M3AMT],0,63);ko_human_time=(uint8_t)clamp(TSEL->p[P_M4AMT],0,63);ui.force=1;return 1;}
+    if(ko_home() && ko.view==32 && (b==B_FX || b==B_ENV)){
+        if(b==B_FX)ko.view=22;
+        else if(transport_busy() || voices_busy())ui_message("STOP / RELEASE KEYS");
+        else if(ko_tool_action<2){if(ko_resize_pattern(TSEL,!ko_tool_action)){if(ko_seq[song.sel].cursor>=TSEL->p[P_SLEN])ko_seq[song.sel].cursor=(uint8_t)(TSEL->p[P_SLEN]-1);ui_message("PATTERN RESIZED");}}
+        else if(ko_tool_action==2){ko_euclid_pattern(TSEL,ko_euclid_hits,ko_euclid_cycle,ko_euclid_rot);ui_message("EUCLID APPLIED");}
+        else {edit_undo_take(TSEL,0,UNDO_SOUND|UNDO_MOT);fm1_irq_off();motion_restore(TSEL);TSEL->p[P_M3SRC]=TSEL->p[P_M4SRC]=MS_RAND;TSEL->p[P_M3DST]=MD_VEL;TSEL->p[P_M4DST]=MD_TIME;TSEL->p[P_M3AMT]=ko_human_vel;TSEL->p[P_M4AMT]=ko_human_time;fm1_irq_on();motion_undo_done(TSEL);ui_message("HUMANIZE APPLIED");}
+        ui.force=1;return 1;
+    }
+    if(ko_home() && song.sel!=1 && ko.view==0 && b==B_LFO) {
+        ko_play_edit=(ko_play_edit+1u)%6u;ko_select(ko.selected);ui.force=1;return 1;
+    }
+    if(ko_home() && ko.view==8 && (b==B_FX || b==B_LFO)) {if(b==B_FX)ko_pattern_copy();else ko_pattern_paste();ui.force=1;return 1;}
+    if(FELUCCA_KO_SCRATCH && ko_home() && song.sel!=1 && ko.view==30 && b==B_SCL) {
+        ko_scratch_tune(ko_id(),0);ko.dirty=1;ko.revision++;ui_message("TUNING RESET");ui.force=1;return 1;
+    }
+    if(ko_home() && song.sel!=1 && ko.view==29 && b==B_ENV) {
+        fm1_irq_off();int removed=ko_queue_remove(TSEL,ko_queue[ko_id()].selected);fm1_irq_on();
+        ui_message(removed?"QUEUED CHOP REMOVED":"QUEUE EMPTY");ui.force=1;return 1;
+    }
+    if(FELUCCA_KO_SCRATCH && ko_home() && song.sel!=1 && ko.view==30 && (b==B_EDIT || b==B_ARP)) {
+        if(b==B_EDIT)ko_scratch[ko_id()].controls^=1u;
+        else {ko_scratch[ko_id()].rate=-ko_scratch[ko_id()].rate;ko.dirty=1;ko.revision++;ui_message(ko_scratch[ko_id()].rate<0?"REVERSE":"FORWARD");}
+        ui.force=1;return 1;
+    }
+    if(FELUCCA_KO_SCRATCH && ko_home() && song.sel!=1 && ko.view==30 && (b==B_ENV || b==B_LFO)) {
+        fm1_irq_off();
+        for(uint32_t i=0;i<NVOICE;i++)if(TSEL->v[i].active && ((uint32_t)TSEL->v[i].s[4]&KO_V_SCRATCH)) {
+            if(b==B_ENV){uint32_t id=ko_id(),chop=((uint32_t)TSEL->v[i].s[4]>>8)&63u;ko_scratch[id].cue=TSEL->v[i].ph[0];
+                const ko_table_t *tab=ko_table();if(chop<tab->n){ko_cues[id].generation=smp_user_gen;ko_cues[id].pos[chop]=ko_scratch[id].cue;ko_cues[id].a[chop]=tab->chop[chop].a;ko_cues[id].b[chop]=tab->chop[chop].b;ko_cues[id].valid|=1u<<chop;}}
+            else {TSEL->v[i].ph[0]=ko_scratch[ko_id()].cue;TSEL->v[i].ph[1]=0;}
+            break;
+        }
+        fm1_irq_on();ui_message(b==B_ENV?"CUE SET":"CUE RETURN");ui.force=1;return 1;
+    }
+    if(FELUCCA_KO_SCRATCH && ko_home() && song.sel!=1 && (ko.view==5 || ko.view==30) && b==B_FX) {
+        fm1_irq_off();
+        if(ko.view==30){ko_scratch_stop(TSEL);ko.view=5;}
+        else if(transport_busy() || song.rec){fm1_irq_on();ui_message("STOP + DISARM FIRST");return 1;}
+        else {ko_queue_stop(TSEL,1);trk_all_off(TSEL);ko.view=30;ko_scratch[ko_id()].on=1;ko_scratch[ko_id()].motor=1;ko_scratch[ko_id()].velocity=ko_scratch[ko_id()].ramp_target=(int32_t)ko_scratch[ko_id()].rate*(int32_t)ko_scratch[ko_id()].tuning/100;ko_scratch[ko_id()].controls=0;ko_scratch[ko_id()].level=16;ko_scratch[ko_id()].gain=32767;ko_scratch[ko_id()].jog=0;ko_scratch[ko_id()].touched=0;ko_scratch[ko_id()].generation=smp_user_gen;}
+        fm1_irq_on();ui.force=1;return 1;
+    }
+    if(ko_home() && song.sel!=1 && (ko.view==5 || ko.view==29) && b==B_ARP) {
+        ko.view=ko.view==29?5:29;ui.force=1;return 1;
+    }
+    if(ko_home() && ko.view==29 && b==B_EDIT) {
+        fm1_irq_off();ko_queue_stop(TSEL,0);fm1_irq_on();ui.force=1;return 1;
+    }
+    if(ko_home() && b==B_FX && (ko.view==31 || (ko.view==7 && ko_piano_roll[song.sel]))) {
+        ko.view=ko.view==31?7:31;ui.force=1;return 1;
+    }
+    if(ko_home() && b==B_SEQ) {
+        if(!ko_ready()) {ui_message("SET UP SAMPLER FIRST");return 1;}
+        if(!ko_seq_on(TSEL) && transport_busy()) {ui_message("STOP TO ENABLE SEQUENCER");return 1;}
+        ko_seq[song.sel].enabled=1;
+        if(ko.view==7) ko_piano_roll[song.sel]^=1u;
+        else {ko.view=7;ko_piano_roll[song.sel]=0;}
+        go_home();ko_ui_invalidate();ui.force=1;return 1;
+    }
+    if(ko_home() && song.sel!=1 && (ko.view==23 || ko.view==27) && b==B_FX){ko.view=ko.view==27?23:27;ui.force=1;return 1;}
+    if(ko_home() && ko.view==23 && b==B_EDIT){ko_tap_tempo();return 1;}
+    if(ko_home() && (ko.view==21 || ko.view==23) && b==B_ENV){ko.view=ko.view==23?21:23;ui.force=1;return 1;}
+    if(ko_home() && (ko.view==14 || ko.view==24) && b==B_ENV){ko.view=ko.view==24?14:24;ui.force=1;return 1;}
+    if(ko_home() && song.sel!=1 && (ko.view==20 || ko.view==28) && b==B_ENV){ko.view=ko.view==28?20:28;ui.force=1;return 1;}
+    if(ko_home() && song.sel!=1 && (ko.view==20 || ko.view==25) && b==B_FX){ko.view=ko.view==25?20:25;ui.force=1;return 1;}
+    if(ko_home() && song.sel==1 && (ko.view==16 || ko.view==26) && b==B_LFO){ko.view=ko.view==26?16:26;ui.force=1;return 1;}
+    if(ko_home() && song.sel!=1 && (ko.view==5 || ko.view==19 || ko.view==20) && (b==B_ENV || b==B_LFO)) {
+        ko.view=b==B_ENV?(ko.view==19?5:19):(ko.view==20?5:20);ui.force=1;return 1;
+    }
+    if(ko_home() && (ko.view==15 || ko.view==21) && b==B_LFO) {ko.view=ko.view==21?15:21;ui.force=1;return 1;}
+    if(ko_home() && (ko.view==18 || ko.view==22) && b==B_ENV) {ko.view=ko.view==22?18:22;ui.force=1;return 1;}
+    if(ko_home() && (ko.view==8 || ko.view==9 || ko.view==18 || ko.view==22) && b==B_ENV) {ko.view=ko.view==18?9:18;ui.force=1;return 1;}
+    if(ko_home() && (ko.view==1 || ko.view==2) && b==B_EDIT) {
+        mom_restore();TSEL->p[P_DLY]=TSEL->p[P_CHOR]=TSEL->p[P_REV]=TSEL->p[P_DIST]=0;
+        if(song.sel==1)TSEL->p[P_E4]=127;else TSEL->p[P_E7]=127;
+        ui.force=1;ui_message("FX RESET");return 1;
+    }
+    if(ko_home() && song.sel==1 && b==B_ENV && (ko.view==0 || ko.view==16)) {ko.view=ko.view==16?0:16;ui.force=1;return 1;}
+    if(ko_home() && (ko.view==7 || ko.view==14 || ko.view==15) && (b==B_ENV || b==B_LFO)) {
+        ko.view=b==B_ENV ? (ko.view==14?7:14) : (ko.view==15?7:15);ui.force=1;return 1;
+    }
+    if(ko_home() && ko.view==7 && b==B_EDIT) {
+        if(transport_busy()) ui_message("STOP TO EDIT STEP");
+        else { step_undo_take(TSEL,0);fm1_irq_off();step_clear(&TSEL->step[ko_seq[song.sel].cursor]);
+            (void)motion_clear_locks(TSEL,ko_seq[song.sel].cursor);
+            ko_seq[song.sel].cursor=(uint8_t)((ko_seq[song.sel].cursor+1u)%(uint32_t)TSEL->p[P_SLEN]);fm1_irq_on(); }
+        ui.force=1;return 1;
+    }
+    if(ko_home() && b==B_SCL) {
+        ko.view=ko.view==8?9:ko.view==9?0:8;
+        if(!transport_busy()) ko_pattern_refresh();go_home();ui.force=1;return 1;
+    }
+    if(ko_home() && b==B_ARP) {ko.view=ko.view==10?6:ko.view==6?11:ko.view==11?12:ko.view==12?13:ko.view==13?0:10;go_home();ui.force=1;return 1;}
+    if (ko.on && song.sel < SAMPLER_PARTS && (b == B_FX || b == B_ENV || b == B_LFO || (b == B_EDIT && ui.home))) {
+        ko.view = b == B_FX ? (ko.view == 1 ? 2 : 1) : b == B_ENV ? 3 : b == B_LFO ? 4 :
+            (song.sel!=1 && ko.view == 0 ? 5 : 0);
+        go_home(); ui.force = 1; return 1;
+    }
+#endif
     if (b == B_EDIT && detail_on()) {                    /* DETAIL (1.5.1): the step's CHANCE RATCH NUDGE VEL back */
         if (chain_busy())
             ui_message("STOP TO EDIT");
@@ -1447,7 +1643,7 @@ static int page_tap(uint32_t b)
 }
 
 /* a track whose sound's sample is missing (engines.c snd_missing: an empty user slot, a built-in set this build lacks;
- * it plays a sine): the no-file icon and NO SAMPLE (ui.c MSG_NO_SAMPLE). Once per track and source: at power-on, a sound
+ * it stays silent): the no-file icon and NO SAMPLE (ui.c MSG_NO_SAMPLE). Once per track and source: at power-on, a sound
  * or project load, SRC / SET turned, a slot erased; again after another source or a project load. One a frame; after
  * a message already showing (LOADED) as the second message. Not on notes: nothing in the audio path */
 static void sample_notice(void)
@@ -1494,6 +1690,9 @@ static void midi_take(void)
  * roll, a grid hit waiting for its key's release, a dialog */
 static int mf_busy(void)
 {
+#if FELUCCA_KO
+    if(ko_home() && ko.view!=0 && ko.view!=7)return 1;
+#endif
     return lock_held() || (ui.entry_open && (fm1_in.notes & ~kb_layer)) || ui.plk_rm || ui.confirm;
 }
 static int midi_follow(void)
@@ -1505,7 +1704,7 @@ static int midi_follow(void)
         return 0;
     lit = midi_lit_ms[song.sel];                        /* (the selected track's last note: midi_take lit it now if */
                                                         /* this pass has one, and then nothing switches) */
-    cand = seen & ~(1u << song.sel);
+    cand = seen & ((1u<<UI_TRACK_COUNT)-1u) & ~(1u << song.sel);
     k = 0;
     if (cand && !((seen >> song.sel) & 1u) && (ui_rec_prefs & (PREF_MIDI_FOLLOW >> 8)) && song.g[G_ROUTE] != ROUTE_SEL &&
         !ui.menu && !ui.layer && !mf_busy() && (!lit || now - lit >= MF_HOLD_MS) &&
@@ -1547,22 +1746,68 @@ static void ui_notices(void)
 
 static void ui_input(void)
 {
+    midi_take();
+    pigeon_ui_guard();
+#if FELUCCA_KO
+    ko_fill=(uint8_t)(ko_home() && (ko.view==7 || ko.view==14 || ko.view==24 || ko.view==31) && (fm1_in.buttons & (1u<<panel.btn[B_ARP])));
+#endif
+#if FELUCCA_KO
+    if(ko_queue_full){ko_queue_full=0;ui_message("QUEUE FULL / 64 WAITING");}
+    if(ko_chord_full){ko_chord_full=0;ui_message("4 NOTES PER STEP");}
+#endif
+#if FELUCCA_KO && FELUCCA_SAMPLER_ONLY
+    ko_tail_button_mask = ko_home() && ko.view==0 && song.sel!=1 && !ui.menu && !ui.confirm && !name_on() && !ui.uboot ?
+        1u << panel.btn[B_SCL] : 0u;
+#endif
     uint32_t pressed = fm1_input_edges(0), notes = fm1_input_note_edges(), now = fm1_ticks(), id, b, k;
     uint32_t home, rec, save;
     uint32_t oct;
     uint32_t lay, combo = 0, lytap, lkeys, glo, kq = 0;
     int32_t s, sel = 0, ks[4] = {0, 0, 0, 0};
     static uint32_t lock_ms;                            /* BPM LOCK: the last locked SELECT turn (fm1_ms | 1; 0 none) */
-    midi_take();                                        /* (MIDI IN notes: lights, SCREEN WAKE, AUTO SELECT's) */
+#if FELUCCA_KO && FELUCCA_SAMPLER_ONLY
+    /* On the waveform SEL taps open patterns; SEL plus a key auditions the end. */
+    static uint8_t tail_down;
+    uint32_t tail_button=1u<<panel.btn[B_SCL];
+    int tail_here=ko_tail_button_mask!=0;
+    if(tail_here && (pressed&tail_button)){tail_down=1;ko_tail_used=0;}
+    if(tail_down) {
+        pressed&=~tail_button;
+        if((fm1_in.buttons&tail_button) && (notes || fm1_in.notes))ko_tail_used=1;
+        if(!(fm1_in.buttons&tail_button)) {
+            if(tail_here && !ko_tail_used)pressed|=tail_button;
+            tail_down=0;ko_tail_used=0;
+        } else if(!tail_here){tail_down=0;ko_tail_used=0;}
+    }
+#endif
+#if FELUCCA_USB_SAMPLE
+    if(ko_home() && ko.view==33){
+        for(uint32_t button=0;button<14u;button++)if((pressed>>button)&1u)page_tap(panel_btn_of(button));
+        for(uint32_t k=0;k<4;k++){int32_t delta=panel_enc(EN_K1+k);if(ko_usb.state)ko_usb_trim_turn(k,delta);else ko_usb_option(k,delta);}
+        enc_drop();return;
+    }
+#endif
+    if (panel_controller_poll && panel_controller_poll()) return;
     midi_pc_poll();                                     /* MIDI Program Change (before fm6_poll: a bank voice) */
+#if FELUCCA_KO
+    uint8_t ko_was_on = ko.on;
+    ko_states[0].on = 1;                                /* (DEAF: no KO MODE row, main.c) */
+    if (ko_was_on != ko.on) {
+        ko_palette_on = ko.on; palette_set(settings.palette);
+        if (!ko.on) { trk_all_off(&trk[0]); ko_solo=-1; }
+        ui.force = 1; ko.revision++;
+    }
+    if (ko.on) {ko_prepare();ko_pattern_poll();}
+#endif
+#if !FELUCCA_SAMPLER_ONLY
     fm6_poll();                                         /* FM6: PTCH turned -> its patch */
 #if !FELUCCA_FM4
     for (k = 0; k < NTRK; k++)                          /* a DIGITAL sound any other way (the paths convert it */
         if (trk[k].eng_req == ENGI_DIGITAL)             /* already): FM6 (fm4_convert.c) */
             fm4_track(&trk[k]);
 #endif
+#endif
     perf_latch_on = fx_latch & 1u;                      /* (MENU > FX LATCH; a settings load sets it too) */
-    fx_map_sync();                                      /* (the FX layer's key map: ui_layer.c, a settings load too) */
     fx_usb_fixed = (ui_prefs & PREF_USB_FIXED) != 0u;   /* (MENU > USB LEVEL: fx.c, audio.c) */
     scope_mix = (ui_prefs2 & (PREF_SCOPE_MIX >> 16)) != 0u;   /* (MENU > SCOPE: fx.c, audio.c) */
     rp_apply();                                         /* (MENU > CLICK, CLICK LEVEL, COUNT-IN: click.c, seq.c) */
@@ -1581,12 +1826,22 @@ static void ui_input(void)
         pressed &= ~(1u << panel.btn[B_OCTUP]);
         ui_message("KEPT");
     }
+    #if FELUCCA_SAMPLER_ONLY
+    home = (pressed & (1u << panel.btn[B_HOME])) ? BT_TAP : BT_NONE;
+    ui.home_t0 = 0;
+#else
     home = btn_hold(&ui.home_t0, B_HOME, now, 1);
-    rec = btn_hold(&ui.rec_t0, B_REC, now, 0);          /* (a tap; held, the REC layer: ui_layer.c) */
+#endif
+#if FELUCCA_SAMPLER_ONLY
+    rec = (pressed & (1u << panel.btn[B_REC])) ? BT_TAP : BT_NONE;
+    ui.rec_t0 = 0; /* REC has no held overlay in PIGEON: one toggle per press. */
+#else
+    rec = btn_hold(&ui.rec_t0, B_REC, now, 0);
+#endif
     save = btn_hold(&ui.save_t0, B_SAVE, now, !ui.menu && !ui.confirm);   /* held: UNDO (ui.c undo_swap) */
     layer_lock_input(pressed);                          /* (#83: a button closes a locked layer) */
     layer_arm(pressed, now);
-    if (((pressed >> panel.btn[B_REC]) & 1u) && ui.ly == LAYER_REC)
+    if (!FELUCCA_SAMPLER_ONLY && ((pressed >> panel.btn[B_REC]) & 1u) && ui.ly == LAYER_REC)
         ui.rec_t0 |= 2u;                                /* (REC is its layer's button now: its tap is layer_tap's) */
     layer_oct_open(pressed);                            /* (OCT± with a SET layer's button down: it opens now) */
     oct = oct_taps(pressed, ui.menu || ui.confirm || act_cols() || name_on() || layer_set_open() || ui.ml.on);
@@ -1621,12 +1876,6 @@ static void ui_input(void)
         for (k = 0; k < 4u; k++)                        /* KNOB 1..4: the layer's (ui_layer.c layer_knob) */
             if ((ks[k] = panel_enc(EN_K1 + k)) != 0)
                 combo = 1;
-        if ((s = panel_enc(EN_PRESET)) != 0 && ui.ly == LAYER_FX) {   /* (a stray turn would load another sound) */
-            fx_assign(s);                               /* FX: the white key held takes the next effect */
-            combo = 1;
-        }
-        if (ui.ly == LAYER_FX && ((pressed >> panel.btn[B_EDIT]) & 1u))
-            fx_default();                               /* .. EDIT: its default back */
         panel_enc(EN_ALGO);                             /* (another track: OCT- puts back the layer's track only) */
         if (glo && (sel = panel_enc(EN_SELECT)) != 0)   /* GLO + SELECT: the tempo, a combo (OCT- puts it back) */
             combo = 1;
@@ -1644,7 +1893,12 @@ static void ui_input(void)
             ui.hot_col = (uint8_t)k;
             ui.hot_t = 40;
         }
-    song.grid = (uint8_t)keys_mode();                 /* (the menu, a dialog: the keys play again; NAME: silent) */
+    song.grid = (uint8_t)keys_mode();
+#if FELUCCA_KO
+    if(ko_home() && (ko.view==8 || ko.view==9 || ko.view==18 || ko.view==22)) song.grid=4;
+    if(ko_home() && !transport_busy() && !(song.rec&(1u<<song.sel)) && (ko.view==7 || ko.view==14 || ko.view==24 || ko.view==31)) song.grid=5;
+#endif
+    /* The menu/dialog keys play again; NAME and pattern selection stay silent. */
     if (home == BT_TAP && ui.menu) {                    /* HOME (pressed, or held) closes the menu, from ABOUT too; */
         menu_close();                                   /* the release of the hold that opened it is no tap */
         home = BT_NONE;                                 /* (menu_close went HOME already) */
@@ -1753,6 +2007,9 @@ static void ui_input(void)
         enc_drop();
         return;
     }
+#if FELUCCA_SAMPLER_ONLY
+    lytap = 0; /* Page navigation already happened on the press edge. */
+#endif
     if (lytap)                                          /* a layer's button acts on release (held: the layer; SEQ's */
         layer_tap(lytap);                               /* on every page since 1.2, its tap the SEQ pages) */
     if (home == BT_TAP)                                 /* HOME acts on release: a hold opens the menu */
@@ -1762,28 +2019,67 @@ static void ui_input(void)
         if (!((pressed >> id) & 1u))
             continue;
         b = panel_btn_of(id);
+        #if FELUCCA_KO
+        if(b==B_SAVE && ko_home()){ko_pattern_save();continue;}
+        #endif
         switch (b) {
         case B_PLAY:
+#if FELUCCA_KO
+            if(ko_home() && ko.view==30 && song.sel!=1){ko_scratch[ko_id()].motor^=1u;ko_scratch[ko_id()].touched=0;ui.force=1;break;}
+            if(ko_home() && song.sel!=1 && ko_queue[ko_id()].on && !transport_busy()) {
+                fm1_irq_off();ko_queue_stop(TSEL,0);fm1_irq_on();ui.force=1;break;
+            }
+            if(ko_home() && !transport_busy() && (ko.view==8 || ko.view==9)) {
+                ko_pattern_start(ko.view==9);break;
+            }
+            if(ko_home() && !transport_busy()) ko_pattern_preload();
+#endif
             if (layer_play())                           /* (GLO held: RESTART) */
                 break;
             if (song.playing || chain_busy() || seq_counting())   /* (a count-in: PLAY stops it) */
                 transport_req = 2;
             else if (!ui.home && cur_page()->graph == GR_SONG)
                 chain_play_ui();
-            else
+            else {
+                /* Explicit REC arming stays in effect when playback begins. */
                 transport_req = 1;
+            }
             break;
+#if FELUCCA_SAMPLER_ONLY
         case B_SEQ:
-        case B_REC:                                     /* tap: above; held, its layer (ui_layer.c) */
-        case B_SAVE:
-        case B_FX:                                      /* the layers' buttons: ui_layer.c */
+        case B_FX:
         case B_GLO:
         case B_SCL:
         case B_EDIT:
+            page_tap(b);
+            break;
+#else
+        case B_SEQ:
+        case B_FX:
+        case B_GLO:
+        case B_SCL:
+        case B_EDIT:
+#endif
+        case B_REC:                                     /* tap: above; held, its layer (ui_layer.c) */
+        case B_SAVE:
         case B_HOME:
             break;
         case B_OCTDN:
         case B_OCTUP: {
+#if FELUCCA_KO
+            if (ko_home()) {
+                if (!ko_ready()) { if (b == B_OCTUP) { if (FELUCCA_KO_DUAL && song.sel==2) ko_setup_second(); else ko_setup(); } }
+                else if(ko.view==8) {if(b==B_OCTUP) ko_pattern_paste();else ko_pattern_copy();}
+                else if (ko.view==7) {
+                    TSEL->p[P_SDIV]=(int16_t)param_turn(track_desc(TSEL,P_SDIV),TSEL->p[P_SDIV],b==B_OCTUP?1:-1);
+                    ui.force=1;
+                }
+                else if (song.sel!=1 && ko.view<8) {
+                    ko_pitch_turn(b == B_OCTUP ? 1 : -1); ui.force = 1;
+                }
+                break;
+            }
+#endif
             uint32_t both = (1u << panel.btn[B_OCTDN]) | (1u << panel.btn[B_OCTUP]);
             if (act_cols() || layer_set_open() || ui.ml.on)   /* action pages: enter / back (below); SET layers: OCT-; */
                 break;                                  /* MIDI LEARN: clear / done (below) */
@@ -1794,8 +2090,13 @@ static void ui_input(void)
             break;
         }
         default:                                        /* page buttons (GLO SCL ENV LFO EDIT ARP): when let go */
-            if (!lay)                                   /* (with FX held: swallowed) */
+            if (!lay) {
+#if FELUCCA_SAMPLER_ONLY
+                page_tap(b);
+#else
                 ui.pg_down |= (uint16_t)(1u << id);
+#endif
+            }
             break;
         }
     }
@@ -1814,12 +2115,50 @@ static void ui_input(void)
     } else if (ui.ml.on && oct) {                          /* MIDI LEARN: OCT- clears the picked CC, OCT+ done */
         ml_oct(oct);
     }
-    song.grid = (uint8_t)keys_mode();                 /* (seq.c: the keys are the grid's) */
-#if FELUCCA_SLICE
+    song.grid = (uint8_t)keys_mode();
+#if FELUCCA_KO
+    if(ko_home() && (ko.view==8 || ko.view==9 || ko.view==18 || ko.view==22)) song.grid=4;
+    if(ko_home() && !transport_busy() && !(song.rec&(1u<<song.sel)) && (ko.view==7 || ko.view==14 || ko.view==24 || ko.view==31)) song.grid=5;
+#endif
+    /* seq.c sees the new keyboard role before the next audio block. */
+#if FELUCCA_KO
+    if (ko_home() && ko.view!=8 && ko.view!=9 && song.sel!=1 && notes && !lay) {
+        for (uint32_t key = 0; key < 27u; key++)
+            if ((notes >> key) & 1u) {
+                int32_t pad = ko_pad(key);
+                if (pad >= 0 && (uint32_t)pad + ko.bank * KO_PADS < ko_table()->n) ko_select((uint32_t)pad + ko.bank * KO_PADS);
+            }
+    }
+#endif
+#if FELUCCA_SLICE && !FELUCCA_SAMPLER_ONLY
     if (notes && slice_page_on())                       /* SLICES: a key picks the slice it plays */
         slice_keys_pick(notes);
 #endif
     lock_keys();                                        /* (a grid key on a hit let go: the hit goes) */
+#if FELUCCA_KO
+    if(ko_home() && ko.view==31 && notes){
+        step_t *st=&TSEL->step[ko_seq[song.sel].cursor];
+        for(uint32_t key=0;key<27;key++)if((notes>>key)&1u){int32_t pad=ko_pad(key);if(pad<0)continue;
+            uint32_t note=60u+(uint32_t)pad+(song.sel==1?0:ko.bank*KO_PADS);int found=0;
+            for(uint32_t j=0;j<st->n && j<4;j++)if(st->note[j]==note){ko_note_selected[song.sel]=(uint8_t)j;found=1;ui.force=1;}
+            if(!found)ui_message("ADD NOTE IN ROLL FIRST");
+        }
+    }
+    if(ko_home() && !transport_busy() && !(song.rec&(1u<<song.sel)) && (ko.view==7 || ko.view==14)) {
+        for(uint32_t key=0;key<27;key++) if((notes>>key)&1u) {
+            int32_t pad=ko_pad(key);if(pad<0 || (song.sel==1 && pad>=16)) continue;
+            uint32_t step=ko_seq[song.sel].cursor;step_undo_take(TSEL,0);
+            fm1_irq_off();step_t *n=&TSEL->step[step];
+            int added=ko_step_note(n,(uint32_t)(60+pad+(song.sel==1?0:ko.bank*KO_PADS)),100,1);
+            fm1_irq_on();motion_undo_done(TSEL);ui.force=1;
+            if(!added)ui_message("4 NOTES PER STEP");
+        }
+    }
+    if(ko_home() && song.sel==1 && notes) for(uint32_t key=0;key<27;key++) if((notes>>key)&1u) {int32_t pad=ko_pad(key);if(pad>=0 && pad<16) {ko_kit_pad=(uint8_t)pad;ui.force=1;}}
+    if(song.grid==5u || (song.grid==4u && (ko.view==18 || ko.view==22))) {}
+    else if(song.grid==4u) {ko_pattern_keys(notes);}
+    else
+#endif
     if (song.grid == 3u) {
         song_keys(notes);
     } else if (song.grid) {
@@ -1838,10 +2177,34 @@ static void ui_input(void)
      * pass runs, so one landing after the layer's read went to the page as well: KNOB 1..4 edited the layer's control
      * and the page under it (HOME's sound, motion recorded), PRESETS could load a sound. They stay for the next pass */
     kq |= lay;
-    if (!lay && (s = panel_enc(EN_PRESET)) != 0)
+    if (!lay && (s = panel_enc(EN_PRESET)) != 0) {
+#if FELUCCA_KO
+        if (ko_home()) {
+            if(ko.view==30 && song.sel!=1){
+                ko_scratch_tune(ko_id(),ko_scratch[ko_id()].cents+s);ko.dirty=1;ko.revision++;ui.force=1;
+            }
+            else if(ko.view==31){ko_note_selected[song.sel]=(uint8_t)clamp((int32_t)ko_note_selected[song.sel]+s,0,3);ui.force=1;}
+            else if(ko.view==7 && ko_piano_roll[song.sel]) {
+                ko_piano_low[song.sel]=(uint8_t)clamp((int32_t)ko_piano_low[song.sel]+s,0,120);ui.force=1;
+            }
+            else if(ko.view==14) {ko_seq[song.sel].cursor=(uint8_t)clamp((int32_t)ko_seq[song.sel].cursor+s,0,TSEL->p[P_SLEN]-1);ui.force=1;}
+            else if(ko.view==8 || ko.view==9) ko_arrange_turn(0,s);
+            else if (song.sel!=1) ko_select((uint32_t)clamp((int32_t)ko.selected + s, 0, KO_CHOPS - 1));
+        }
+#endif
+#if !FELUCCA_SAMPLER_ONLY
+#if FELUCCA_KO
+        else
+#endif
         presets_turn(s);
+#endif
+    }
     if (!lay && (s = panel_enc(EN_ALGO)) != 0)     /* ALGORITHM: the selected track, on every page */
-        track_select((uint32_t)clamp((int32_t)song.sel + (s > 0 ? 1 : -1), 0, NTRK - 1));
+        track_select((uint32_t)clamp((int32_t)song.sel + (s > 0 ? 1 : -1), 0,
+#if FELUCCA_KO
+            ko.on ? SAMPLER_PARTS-1 :
+#endif
+            NTRK - 1));
     if ((s = glo ? sel : panel_enc(EN_SELECT)) != 0) {   /* SELECT knob = global tempo; */
         if (!glo && sel_mode() >= SEL_MODW) {         /* MENU > SELECT MODW / VEL (1.5.6, #84): it plays */
             sel_play(sel_mode(), s);
@@ -1867,6 +2230,20 @@ static void ui_input(void)
         uint64_t held;
         if ((s = panel_enc(EN_K1 + k)) == 0)
             continue;
+#if FELUCCA_KO
+        if (ko_home()) {
+            if(mom_down() && (ko.view==1 || ko.view==2)) {
+                static const uint8_t ids[2][4]={{P_E7,P_DLY,P_CHOR,P_REV},{P_DIST,G_DTIME,G_DFDBK,P_LEVEL}};
+                uint32_t id=ids[ko.view-1][k];int global=ko.view==2 && (k==1 || k==2);
+                if(ko.view==1 && !k && song.sel==1)id=P_E4;
+                int16_t *vp=global?&song.g[id]:&TSEL->p[id];uint32_t i=0;
+                while(i<mom.n && mom.vp[i]!=vp)i++;
+                if(i==mom.n) {if(mom.n>=MOM_N){ui_message("MOMENTARY FULL");continue;}mom.vp[mom.n]=vp;mom.v[mom.n++]=*vp;}
+                ui.pg_down&=(uint16_t)~(1u<<panel.btn[B_LFO]);
+            }
+            ko_knob(k,s);continue;
+        }
+#endif
         if (mom_down())                                 /* (LFO + a knob, MOMENTARY or not: LFO's release opens no page) */
             ui.pg_down &= (uint16_t)~(1u << panel.btn[B_LFO]);
         if ((held = lock_held()) != 0u) {               /* a step held on STEP: KNOB k locks (parameter locks) */
@@ -1907,6 +2284,16 @@ static void ui_input(void)
 #define SETUP_GIVE_UP(t0) (fm1_ms - (t0) > SETUP_IDLE_MS || fm1_in.notes != 0u)
 static void setup_title(void)
 {
+#if FELUCCA_SAMPLER_ONLY
+    lcd_fill(0,0,240,240,T_BG);
+    draw_text_line(8,5,224,&AF_S,"DEAF / CALIBRATION",T_THEME,T_BG,0);
+    lcd_fill(8,23,224,1,T_MID);
+    draw_text_line(8,180,224,&AF_S,"TEACH EACH BUTTON AND KNOB",T_MID,T_BG,0);
+    draw_text_line(8,205,224,&AF_S,"ANY PIANO KEY CANCELS",T_MID,T_BG,0);
+    draw_text_line(8,224,224,&AF_S,"30 SECONDS WITHOUT INPUT: EXIT",T_MID,T_BG,0);
+    return;
+#endif
+
     lcd_fill(0, 0, 240, 240, T_BG);
     {   /* the title with its icon (the menu row's), centred together; M from y 8 as before */
         const char *t = "HARDWARE CALIBRATION";
@@ -1925,6 +2312,17 @@ static void setup_title(void)
 }
 static void setup_show(const char *what, const char *name)     /* "PRESS" / "TURN RIGHT", the control */
 {
+#if PIGEON_READER
+    pigeon_reader_calibration(what,name);
+#endif
+#if FELUCCA_SAMPLER_ONLY
+    draw_text_line(8,49,224,&AF_S,what,T_MID,T_BG,0);
+    cv_begin(224,86,T_BG);
+    cv_rect(0,0,224,1,T_MID);cv_rect(0,85,224,1,T_MID);cv_rect(0,0,1,86,T_MID);cv_rect(223,0,1,86,T_MID);
+    cv_text(8,7,&AF_S,"CONTROL",T_MID);
+    cv_text(8,34,text_w(&AF_M,name)<=208?&AF_M:&AF_S,name,T_THEME);cv_blit(8,70);
+    return;
+#endif
     draw_text_box(0, 80, 240, &AF_S, what, T_MID, 1);
     draw_text_box(0, 100, 240, &AF_L, name, T_THEME, 1);
 }
