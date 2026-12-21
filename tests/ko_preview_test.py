@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools'))
 import ko_bank
-banks=[ROOT/'build/ko-fixtures/minute-mp3.kob',ROOT/'build/ko-fixtures/minute-ima.kob',ROOT/'build/ko-fixtures/dual.kob']
+banks=[ROOT/'build/ko-fixtures/minute-ima.kob',ROOT/'build/ko-fixtures/dual.kob']
 for path in banks:
     data=path.read_bytes();summary=ko_bank.storage_summary(data)
     assert summary['payload_used']+summary['free']==summary['payload_capacity']==496*1024

@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #define KO_TEST_MAIN base_ko_main
 #include "ko_test.c"
-int main(void){int bad=0;ui_power_on();memset(ko_states,0,sizeof ko_states);memset(ko_flash,255,sizeof ko_flash);slc_store_boot();fixture(0,0);fixture(1,1);menu_put(MI_KO,1);ko_states[0].on=1;ko_setup();song.sel=0;
+int main(void){int bad=0;ui_power_on();memset(ko_states,0,sizeof ko_states);memset(ko_flash,255,sizeof ko_flash);slc_store_boot();fixture(0,0);fixture(1,1);ko_states[0].on = 1;ko_states[0].on=1;ko_setup();song.sel=0;
  ko_table_t layout={0};layout.n=32;for(uint32_t i=0;i<32;i++){layout.chop[i].a=i*512;layout.chop[i].b=i*512+256;layout.chop[i].pitch=i%12;layout.chop[i].rsv=(i%4)<<KO_CHOKE_SHIFT;}
  ko_restore(&layout);ko_select(31);ko_table_t before=*ko_table();uint32_t revision=ko.revision;
  bad+=check("invalid source leaves table untouched",!ko_copy_full(32) && ko.revision==revision && !memcmp(&before,ko_table(),sizeof before));

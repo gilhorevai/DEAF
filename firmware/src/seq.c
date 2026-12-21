@@ -1478,15 +1478,6 @@ static int32_t seq_nudge(const track_t *t, const step_t *s)
 #endif
 }
 
-static __attribute__((noinline)) uint32_t seq_time(track_t *t, uint32_t idx, uint32_t period)
-{
-    const step_t *s = &seq_steps(t)[idx];
-    uint32_t vel = (s->flags & SF_ACCENT) ? 127u : (s->vel ? s->vel : 96u);
-    if (s->time != ST_NOTE || (!s->n && !s->hit) || step_ratchet(s) != 1u)
-        return 0;
-    return mod_time(t, s->n ? s->note[0] : DRUM_LANE_NOTE[__builtin_ctz(s->hit) & (NLANE - 1u)], vel, period);
-}
-
 /* 1.5.6 (#213): the matrix's TIME on step idx: how late it plays (samples, 0: on time). A NOTE step that plays
  * something, x1 (a ratcheted step's parts divide the step, as NUDGE); its VEL and first note are the sources' VEL
  * and KEY (mod.c mod_time). Not inlined: once a step, off the audio ISR's loop */

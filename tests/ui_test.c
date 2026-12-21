@@ -160,12 +160,7 @@ static struct { uint32_t stage; } felucca_dbg;
 #include "../firmware/src/ui_menu.c"
 #include "../firmware/src/ui_input.c"
 #include "../firmware/src/ui_layer.c"
-/* Historical fixtures for the upstream layer tests. These are not firmware assets. */
-static const page_t LY_SCL = {"SCL", FAM_SCL, SC_TRACK, GR_SCALE, {P_ROOT,P_SCALE,P_CHRD,P_VOIC}};
-static const uint8_t RL_F[3] = {RP_CLICK,RP_COUNTIN,RP_LEVEL};
-static const char *rl_name(uint32_t r,uint32_t v) {return (r==0?CLICK_N:r==1?COUNTIN_N:CLKLVL_N)[v%3];}
 #define fx_keys (&favorites.factory[15][14])
-static const char *const PF_CELL[PF_NFX] = {"1/8","1/16","1/32","REV","LPF","HPF","STOP","FRZ","OCT+","OCT-","FLNG","PHSR","VERB","ECHO"};
 
 #include "../firmware/src/upreset.c"
 #include "../firmware/src/project.c"
@@ -10048,7 +10043,10 @@ static int test_ux18(void)
     return bad;
 }
 
-int main(void)
+#ifndef UI_TEST_MAIN
+#define UI_TEST_MAIN main
+#endif
+int UI_TEST_MAIN(void)
 {
     setvbuf(stdout, NULL, _IONBF, 0);
     int bad = 0;

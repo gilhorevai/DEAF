@@ -12,7 +12,7 @@ static uint32_t settings_same_as_full(void){
 }
 int main(void){
  int bad=0;uint32_t compared=0,clean=1,quiet=1,buffered=1,small=1;
- ui_power_on();fixture(0,0);menu_put(MI_KO,1);ko_states[0].on=1;ko_setup();render_blocks(32);
+ ui_power_on();fixture(0,0);ko_states[0].on = 1;ko_states[0].on=1;ko_setup();render_blocks(32);
  song.sel=0;ui_prefs|=PREF_ANIM_OFF;ui.menu=1;ui.menu_sel=MI_TCH1;ui.force=1;ui_draw();
  memcpy(settings_shot,host_screen,sizeof settings_shot);
  menu_put(MI_TCH1,(menu_get(MI_TCH1)+1u)%menu_n(MI_TCH1));

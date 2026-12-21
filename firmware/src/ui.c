@@ -306,9 +306,6 @@ static void scr_wake_now(void)                         /* main.c: the crash scre
 static uint8_t mf_seen;          /* 1.5.5 (#208): the MIDI IN notes of this pass (seq.c midi_seen, taken at every pass's
                                   * start: ui_input.c midi_take), bit per track; AUTO SELECT's (midi_follow) */
 /* ui_input, every pass: 1 = the pass is swallowed (the screen dark or waking, or the wake gesture going on) */
-static uint8_t mf_seen;
-static uint32_t midi_lit_ms[NTRK];
-static int midi_lit(uint32_t k){return midi_lit_ms[k%NTRK] && (fm1_ms|1u)-midi_lit_ms[k%NTRK]<100u;}
 static int scr_input(uint32_t pressed, uint32_t notes)
 {
     uint32_t held = fm1_in.buttons | fm1_in.notes, k;
@@ -392,8 +389,8 @@ enum { LAYER_NONE, LAYER_FX, LAYER_GLO, LAYER_SCL, LAYER_EDIT, LAYER_SEQ, LAYER_
 static void (*pigeon_restore_tracks)(void);
 static int layer_supported(uint32_t layer)
 {
-    /* The retired FX macro, synth scale/chord, recording and engine maps are gone. */
-    return layer==LAYER_GLO || layer==LAYER_SEQ;
+    /* (PIGEON) the sampler builds open only GLO and SEQ; the FX, SCL, REC and EDIT buttons keep their taps */
+    return !FELUCCA_KO || layer==LAYER_GLO || layer==LAYER_SEQ;
 }
 
 /* Restore the product UI before reading a page restored by old settings/layers. */

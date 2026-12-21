@@ -157,7 +157,10 @@ def ldr_wrap(image):
 
 # The hardware layer: firmware/hal (Felucca's own, while it moves) first, then felucca-bsp (the submodule
 # firmware/bsp, MPL-2.0): its chip layer and the FM-1's board code. A file in hal/ wins over the BSP's.
-HAL_DIRS = (FW / "hal", FW / "bsp" / "chip", FW / "bsp" / "boards" / "fm1")
+# DEAF: build/bsp/chip, felucca-bsp's chip files with firmware/bsp-patches applied (tools/bsp_patch.py, run first by
+# main; the submodule is never written), ahead of the submodule's own (docs/DEAF-BSP.md)
+BSP_PATCHED = SRC / "build" / "bsp"
+HAL_DIRS = (FW / "hal", BSP_PATCHED / "chip", FW / "bsp" / "chip", FW / "bsp" / "boards" / "fm1")
 HAL_INC = [f"-I{d.relative_to(SRC)}" for d in HAL_DIRS]
 
 
@@ -311,7 +314,8 @@ def build_app(stub=b""):
                           .replace("LENGTH = 0x5A000","LENGTH = 0x5C000")
                           .replace("ORIGIN = 0x02000120", "ORIGIN = 0x02001000" if stub else "ORIGIN = 0x02000120")
                           .replace("ORIGIN = 0x01C7C000, LENGTH = 0x3D50", "ORIGIN = 0x01C7C020, LENGTH = 0x3D30" if stub else "ORIGIN = 0x01C7C000, LENGTH = 0x3D50"))
-    tc("pi32v2/bin/ld", "-T", linker, OUT / "crt0.o", OUT / "fm1_vec.o", OUT / "fm1_isr.o",
+    gc = ["--gc-sections"] if os.environ.get("FELUCCA_KO_STORAGE") == "1" else []   # (PIGEON's sampler link)
+    tc("pi32v2/bin/ld", *gc, "-T", linker, OUT / "crt0.o", OUT / "fm1_vec.o", OUT / "fm1_isr.o",
        *([OUT / "fm1_cpu1.o"] if CPU2 else []), OUT / "felucca.o", "-o", elf)
     for sect in ("text.bin", "data.bin", "ramtext.bin", "c1text.bin"):   # (c1text.bin: before the BSP, its own section)
         (OUT / sect).unlink(missing_ok=True)
@@ -471,11 +475,14 @@ def mmio_check():
 # the sampler engines only (SAMPLE, SLICE; Felucca's synth engines, FM6 and the factory sample pack compiled out),
 # PIGEON's sample bank layout and boot stub, USB sampling. DEAF_PROFILE=felucca builds stock Felucca's profile.
 DEAF_PROFILE = {"FELUCCA_KO": "1", "FELUCCA_KO_STORAGE": "1", "FELUCCA_SAMPLER_ONLY": "1", "FELUCCA_KO_DUAL": "1",
-                "FELUCCA_CDC": "0", "FELUCCA_KO_SCRATCH": "0", "FELUCCA_USB_SAMPLE": "1", "FELUCCA_KO_MAINT": "1"}
+                "FELUCCA_CDC": "0", "FELUCCA_KO_SCRATCH": "0", "FELUCCA_USB_SAMPLE": "0", "FELUCCA_KO_MAINT": "1"}
+# (FELUCCA_USB_SAMPLE, recording the computer's audio over USB: PIGEON's needs felucca-bsp usb.c / fm1_usb.h / the
+# flash wait's poll changes, not ported to 1.8.5's BSP yet: docs/DEAF-PHASE1.md)
 
 
 def main():
     global PRODUCT, VERSION
+    subprocess.run([sys.executable, str(SRC / "tools" / "bsp_patch.py"), str(BSP_PATCHED)], check=True)
     if os.environ.get("DEAF_PROFILE", "sampler") == "sampler":
         for k, v in DEAF_PROFILE.items():
             os.environ.setdefault(k, v)

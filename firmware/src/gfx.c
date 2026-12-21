@@ -67,6 +67,9 @@ typedef struct { uint16_t off; uint8_t w; const char *label; } kc_t;
 #define AL_CELLS 32u                               /* the next cells (cv_rrect), not ink: a row of keys, a fill */
 #define AL_N(n) ((uint32_t)(n) << 8)
 
+#ifndef FELUCCA_SAMPLER_ONLY                    /* (tests that take gfx.c without core.h) */
+#define FELUCCA_SAMPLER_ONLY 0
+#endif
 /* Product graphs need 122 rows; menus tile to the same capacity. */
 #define CV_ROWS (FELUCCA_SAMPLER_ONLY ? 122u : 124u)
 #define CV_MAX (240u * CV_ROWS)

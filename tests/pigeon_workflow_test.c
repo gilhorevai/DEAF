@@ -3,7 +3,7 @@
 #include "ko_test.c"
 int main(void) {
  int bad=0;ui_power_on();memset(ko_states,0,sizeof ko_states);memset(ko_seq,0,sizeof ko_seq);
- memset(ko_flash,255,sizeof ko_flash);slc_store_boot();fixture(0,0);fixture(1,1);menu_put(MI_KO,1);ko_states[0].on=1;ko_setup();render_blocks(32);
+ memset(ko_flash,255,sizeof ko_flash);slc_store_boot();fixture(0,0);fixture(1,1);ko_states[0].on = 1;ko_states[0].on=1;ko_setup();render_blocks(32);
  go_home();song.sel=0;ko.view=7;ko_seq[0].enabled=1;ko_seq[0].cursor=5;song.rec=0;
  step_clear(&trk[0].step[5]);key_down(white(6));frame();key_up(white(6));frame();
  bad+=check("unarmed grid assigns chop without advancing or sounding",trk[0].step[5].n==1 && trk[0].step[5].note[0]==66 && ko_seq[0].cursor==5 && !voices_busy());

@@ -29,7 +29,7 @@ static void screen_text(int x0,int y0,int x1,int y1,const char *text,unsigned fl
 #include "ko_test.c"
 int main(void) {
     ui_power_on();memset(ko_flash,255,sizeof ko_flash);slc_store_boot();
-    fixture(0,0);fixture(1,1);fixture(2,0);menu_put(MI_KO,1);ko_states[0].on=1;ko_setup();render_blocks(32);
+    fixture(0,0);fixture(1,1);fixture(2,0);ko_states[0].on = 1;ko_states[0].on=1;ko_setup();render_blocks(32);
     song.sel=2;ko_setup_second();render_blocks(32);song.sel=0;go_home();
     for(screen_track=0;screen_track<SAMPLER_PARTS;screen_track++) {
         song.sel=screen_track;

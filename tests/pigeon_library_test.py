@@ -6,10 +6,10 @@ import pigeon_library as lib,ko_bank as bank
 with tempfile.TemporaryDirectory() as d:
  p=Path(d)/'song.wav'
  with wave.open(str(p),'wb') as w:w.setparams((1,2,22050,0,'NONE','not compressed'));w.writeframes(struct.pack('<22050h',*[(i%100)*100-5000 for i in range(22050)]))
- a=bank.build(p,bitrate=32);b=bank.build(p,bitrate=64);metadata=bytes(4096);a+=metadata
+ a=bank.build(p,rate=11025);b=bank.build(p,rate=22050);metadata=bytes(4096);a+=metadata
  dual=lib.repack(a,b,2);assert lib.component(dual,1)['song']==lib.component(a,1)['song']
  changed=lib.repack(dual,b,1);assert lib.component(changed,2)['song']==lib.component(dual,2)['song']
- kit=bank.build(p,[p,p],bitrate=32);withkit=lib.repack(dual,kit=kit)
+ kit=bank.build(p,[p,p]);withkit=lib.repack(dual,kit=kit)
  assert bank.validate(withkit)[11]==2
  assert all(lib.component(withkit,i)['song']==lib.component(dual,i)['song'] for i in (1,2))
  assert withkit[bank.validate(withkit)[2]:]==metadata

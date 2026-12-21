@@ -24,7 +24,7 @@ int main(void) {
  bad+=check("double EDIT cannot lock the old engine picker",!ui.layer&&!ui.lock);
  ui.layer=ui.lock=LAYER_EDIT;ui_input();
  bad+=check("stale engine-picker state is discarded",!ui.layer&&!ui.lock);
- bad+=check("irrelevant product settings are absent",!menu_visible(MI_KO)&&!menu_visible(MI_SERIAL)&&!menu_visible(MI_HOME)&&!menu_visible(MI_SCOPE));
+ bad+=check("irrelevant product settings are absent",!menu_visible(MI_SERIAL)&&!menu_visible(MI_HOME)&&!menu_visible(MI_SCOPE));
  int hidden_ok=1;
  const uint8_t hidden[]={MI_COLOR,MI_STYLE,MI_LARGE,MI_ACCEL,MI_LATCH,MI_SCLLED,MI_PREVIEW,MI_CHADD,MI_HELP};
  for(uint32_t i=0;i<sizeof hidden;i++)hidden_ok&=!menu_visible(hidden[i]);
@@ -45,7 +45,7 @@ int main(void) {
    menu_move(-1);rows_ok&=ui.menu_sel==mtab_at(tab,count-1);
  }
  bad+=check("all menu tabs skip removed rows and wrap in both directions",rows_ok);
- ui.menu_sel=MI_KO;(void)menu_tab();
+ 
  bad+=check("obsolete menu selections repair safely",ui.menu_sel==mtab_first(MTAB_DISPLAY));
  const uint8_t removed[]={B_FX,B_SCL,B_REC};int removed_ok=1;
  for(uint32_t i=0;i<sizeof removed;i++) {

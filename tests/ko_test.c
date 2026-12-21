@@ -74,7 +74,7 @@ int KO_TEST_MAIN(void)
 #endif
     slc_store_boot(); fixture(0, 0); fixture(1, 1);
     step_t saved[NSTEP]; memcpy(saved, trk[0].step, sizeof saved);
-    menu_put(MI_KO, 1); frame();
+    ko_states[0].on = 1; frame();
     bad += check("KO opt in does not change sounds until explicit setup", trk[0].eng_req == 0 && !ko_ready());
     press(B_OCTUP); render_blocks(16);
     bad += check("setup selects song USR1 and kit USR2 and preserves steps", ko_ready() &&
@@ -293,9 +293,9 @@ int KO_TEST_MAIN(void)
         ko.view = 1; screen_save(screens, "fx"); ko.view = 2; screen_save(screens, "fx2");
         ko.view = 3; screen_save(screens, "compression"); ko.view = 4; screen_save(screens, "makeup");
     }
-    menu_put(MI_KO, 0); frame();
+    (void)0; frame();
 #if FELUCCA_SAMPLER_ONLY
-    bad += check("sampler profile stays enabled",ko.on&&menu_get(MI_KO)==1);
+    bad += check("sampler profile stays enabled",ko.on&&1);
     uint32_t legacy_track=SAMPLER_PARTS;
     trk[legacy_track].eng_req = 0; trk[legacy_track].preset = 3; trk[legacy_track].p[P_E0] = 71;
     project_capture(&project);

@@ -35,7 +35,7 @@ static int motion_param(uint32_t id)
 {
     /* Sound only: transport, routing, voice allocation and discrete engine
      * changes never become automation. FX sends and continuous mix are safe. */
-    return id < P_COUNT && ((FELUCCA_KO && id>=P_NOTE0 && id<=P_NOTE3) || id == P_SGATE || (FELUCCA_KO && id==P_TRANS) || id <= P_REL || (id >= P_ED_FLT && id <= P_LD_AMP) ||
+    return id < P_COUNT && (KO_NOTE_PARAM(id) || id == P_SGATE || (FELUCCA_KO && id==P_TRANS) || id <= P_REL || (id >= P_ED_FLT && id <= P_LD_AMP) ||
         (id >= P_DIST && id <= P_REV) || id == P_GLIDE || id == P_PAN ||
         id == P_DETUNE || (id >= P_FM1_ATK && id <= P_FM4_LEVEL) || (id >= P_LN0 && id <= P_LN7) ||
         id == P_SPRD || (id >= P_ITYPE && id <= P_IMIX) || id >= P_E0);   /* (not the chord keys, nor 1.2's LFO SYNC TRIG
@@ -280,7 +280,7 @@ static __attribute__((noinline)) void motion_step(track_t *t, uint32_t step, con
         const motion_event_t *e = &m->event[i];
         uint32_t id = MOTION_ID(e);
         if (e->place != (k << 6 | step) || ((e->param & MOTION_LOCK) && !play)) continue;
-        if(id>=P_NOTE0 && id<=P_NOTE3)continue; /* note metadata is not sound automation */
+        if(KO_NOTE_PARAM(id))continue; /* note metadata is not sound automation */
         const param_desc_t *d = param_desc_of(eng_idx(t->eng_req), id);
         t->p[id] = (int16_t)param_fit(d, e->value);
         motion_active[k][id / 32u] |= 1u << (id % 32u);

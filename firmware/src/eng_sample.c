@@ -153,9 +153,6 @@ static void smp_user_scan(uint32_t k)
 /* SET / SRC si (0..SMP_NALL - 1) has no sample data: an empty or invalid user slot, a built-in set without data */
 static int smp_set_missing(uint32_t si)
 {
-#if FELUCCA_KO_STORAGE
-    if (ko_bank_active && si == SMP_NSETS && ko_bank.codec == KO_CODEC_MP3) return 1;
-#endif
     if (si < SMP_NSETS)
         return !SMP_ZONES[SMP_SETS[si].z0].n;
     return !usr_nz[(si - SMP_NSETS) % SMP_USER_SLOTS];

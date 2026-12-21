@@ -29,7 +29,7 @@ static int ko_bank_handle(uint32_t cmd, const uint8_t *a, uint32_t na)
     autosave_hold();
     if (cmd == 90) {
         ed_b(0x4B); ed_b(FELUCCA_KO_DUAL ? 3 : 2); ko_wire_out(KO_BANK_SIZE); ko_wire_out(KO_BANK_HEAD);
-        ed_b(ko_bank_active); ed_b(3); /* codecs: IMA and MP3 */
+        ed_b(ko_bank_active); ed_b(1); /* codecs: IMA ADPCM only (DEAF; PIGEON: 3, IMA and MP3) */
         return 1;
     }
     if (!flash_ok) { ed_b(4); return 1; }

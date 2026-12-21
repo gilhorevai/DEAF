@@ -2,7 +2,7 @@
 /* Flash-backed shared song/kit pool. Header is committed last; legacy FSMP
  * remains readable until a bank upload explicitly replaces it. */
 #define KO_VOFF 0x40000000u
-enum { KO_CODEC_IMA = 1, KO_CODEC_MP3 = 2 };
+enum { KO_CODEC_IMA = 1, KO_CODEC_MP3 = 2 };   /* (DEAF: 2, PIGEON's MP3, is refused) */
 typedef struct {
     uint32_t magic, version, used, crc, codec, rate, samples, song_off, song_len;
     uint32_t kit_off, kit_len, kit_n, frames, skip, wave_off, wave_bins, auto_n, rsv[3];
@@ -99,35 +99,10 @@ static int ko_bank_header_valid(const ko_bank_hdr_t *h)
             z->lo != 60+i || z->hi != 60+i || z->looped || z->ls > z->le || z->le >= z->n)
             return 0;
     }
-    if (h->codec == KO_CODEC_IMA)
-        return !h->frames && !h->skip && h->samples <= h->song_len*2u;
-    return h->rate == 22050u && h->frames >= 3u && (h->frames < 16000u ||
-#ifdef FELUCCA_WEB
-           web_bank_capacity>0x7D000u ||
-#endif
-           0) &&
-           (h->frames+1u)*4u < h->song_len && h->skip <= 2304u && h->skip < h->frames*576u &&
-           h->samples <= h->frames*576u-h->skip;
+    /* DEAF: IMA ADPCM only (PIGEON's MPEG-2 Layer III banks are refused: no decoder) */
+    return h->codec == KO_CODEC_IMA && !h->frames && !h->skip && h->samples <= h->song_len*2u;
 }
-static int ko_bank_index_of(const ko_bank_hdr_t *h)
-{
-    if (h->codec != KO_CODEC_MP3) return 1;
-    uint32_t table = (h->frames+1u)*4u, prev = table;
-    if (ko_bank_u32(h->song_off) != table) return 0;
-    for (uint32_t i = 0; i < h->frames; i++) {
-        uint32_t next = ko_bank_u32(h->song_off+(i+1u)*4u), at = h->song_off+prev;
-        /* Supported subset: MPEG2 Layer III mono, 22.05k, no reservoir,
-         * 8..64kbps. Fixed bounds keep seek work <= three frames. */
-        uint8_t b0 = ko_bank_byte(at), b1 = ko_bank_byte(at+1), b2 = ko_bank_byte(at+2), b3 = ko_bank_byte(at+3);
-        static const uint8_t kbps[9] = {0,8,16,24,32,40,48,56,64};
-        uint32_t br = b2>>4, side = at+4u+((b1&1u)?0u:2u);
-        if (next <= prev || next > h->song_len || next-prev > 210u || b0 != 255 ||
-            (b1 & 0xFEu) != 0xF2u || (b2&12u) || br < 1 || br > 8 || (b3>>6) != 3 ||
-            next-prev != 72000u*kbps[br]/22050u+((b2>>1)&1u) || ko_bank_byte(side)) return 0;
-        prev = next;
-    }
-    return prev == h->song_len;
-}
+static int ko_bank_index_of(const ko_bank_hdr_t *h) { (void)h; return 1; }   /* (an IMA bank has no frame index) */
 static int ko_bank_second_valid(const ko_bank_hdr_t *first,const ko_bank_hdr_t *second)
 {
     return first->version==2 || (FELUCCA_KO_DUAL && second->version==2 &&

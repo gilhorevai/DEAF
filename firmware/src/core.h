@@ -132,6 +132,11 @@ enum {                          /* per-track parameters */
     P_E0, P_E1, P_E2, P_E3, P_E4, P_E5, P_E6, P_E7,
     P_COUNT
 };
+#if FELUCCA_KO
+#define KO_NOTE_PARAM(id) ((id) >= P_NOTE0 && (id) <= P_NOTE3)   /* (PIGEON: a step's note metadata, never automation) */
+#else
+#define KO_NOTE_PARAM(id) 0
+#endif
 
 enum {                          /* global parameters */
     G_BPM, G_SWING, G_CLOCK, G_TUNE,
@@ -380,7 +385,9 @@ typedef struct track {
     uint8_t ins_run;             /* the INSERT still sounds (fx.c track_insert: its wet share above 0) */
     uint8_t cond_loop;           /* 1.5.5 (#209): the loop of its LEN playing (0..COND_LOOPS - 1, seq.c seq_tick) */
 /* (DEAF: the sampler profile's P_COUNT is one more than AFTERTOUCH's three: 2 bytes less pad) */
-#define RSV_KO (FELUCCA_KO ? 2 : 0)
+#ifndef RSV_KO
+#define RSV_KO (FELUCCA_KO ? 4 : 0)   /* (the KO build: P_NOTE0..3 in place of AFTERTOUCH, one more parameter; the uint32s after it realign) */
+#endif
 #if FELUCCA_CPU2
     /* the second core: a part's render state, its own, so the two cores' parts share nothing (fx.c mix_block); in
      * the pad that keeps sizeof(track_t) a multiple of 16 (14 bytes before) */

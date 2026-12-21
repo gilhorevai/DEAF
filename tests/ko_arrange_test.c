@@ -11,7 +11,7 @@ static void ticks(uint32_t count)
 int main(void)
 {
     int bad=0;ui_power_on();memset(ko_states,0,sizeof ko_states);memset(ko_flash,255,sizeof ko_flash);
-    slc_store_boot();fixture(0,0);fixture(1,1);menu_put(MI_KO,1);ko_states[0].on=1;ko_setup();quiet();song.sel=0;go_home();
+    slc_store_boot();fixture(0,0);fixture(1,1);ko_states[0].on = 1;ko_states[0].on=1;ko_setup();quiet();song.sel=0;go_home();
     for(uint32_t p=0;p<SAMPLER_PARTS;p++) {
         for(uint32_t i=0;i<NSTEP;i++)step_clear(&trk[p].step[i]);
         trk[p].p[P_SLEN]=16;trk[p].p[P_SDIV]=2;trk[p].p[P_SSWING]=0;trk[p].p[P_SQNT]=1;

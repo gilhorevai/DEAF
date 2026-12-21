@@ -16,8 +16,9 @@
 #error "the sampler profile builds without the ADPCM engine"
 #endif
 #if FELUCCA_SAMPLER_ONLY
-/* (PIGEON) sampler tracks only: song-track caches plus crossfade metadata; no PHYS workspace */
-#define ENG_MEM_PART 12448u
+/* (PIGEON) sampler tracks only: SLICE's reverse windows (1024 B), the loop crossfades (3072 B) and their metadata
+ * (ko_blend.c). DEAF: no MP3, so no song-track PCM caches (PIGEON: 12448 B a region) */
+#define ENG_MEM_PART 4352u
 #elif FELUCCA_ADPCM
 #define ENG_MEM_PART 13344u    /* ADPCM: its 192 ms echo line, 8 voices and the DSP (13288 B; the host's pointers 13320) */
 #else
@@ -38,7 +39,11 @@ static eng_mem_t eng_mem[ENG_MEM_PARTS] __attribute__((section(".pool")));
 #define ENG_MEM(p) ((void *)eng_mem[p].b)  /* part p's region (p < NPART) */
 #endif
 static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in the region, 0 = none (zeros) */
+#if FELUCCA_SAMPLER_ONLY
+#define ENG_MEM_FITS(name, size)    /* (the synth engines: compiled, never selected nor linked; no region checked) */
+#else
 #define ENG_MEM_FITS(name, size) _Static_assert((size) <= ENG_MEM_PART, name " state over ENG_MEM_PART")
+#endif
 
 #include "../engines/src/eng_analog.c"   /* Felucca-Engines (MIT): ANALOG LOFI TRIO WHEEL NOISE */
 #include "../engines/src/eng_phase.c"   /* Felucca-Engines (MIT): PHASE */
@@ -56,6 +61,8 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #if FELUCCA_FM4
 #include "eng_digital.c"        /* DIGITAL: four-operator FM (retired; FELUCCA_FM4=1 builds it) */
 #endif
+#undef ENG_MEM_FITS
+#define ENG_MEM_FITS(name, size) _Static_assert((size) <= ENG_MEM_PART, name " state over ENG_MEM_PART")
 #if FELUCCA_SLICE
 #include "eng_slice.c"
 #if FELUCCA_KO
@@ -179,6 +186,7 @@ static const uint8_t ENGINE_ORDER[NENG_SHOWN] = {
     10,                          /* DRUM */
 #if FELUCCA_ADPCM
     14,                          /* ADPCM (1.8): last, so the EDIT layer's white keys keep the 13 above (ui_layer.c LY_ENG_KEYS) */
+#endif
 #endif
 };
 

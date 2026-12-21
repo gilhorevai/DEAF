@@ -9,14 +9,8 @@ static uint32_t ko_keep_scale(uint32_t n,uint32_t rate){return n/rate*22050u+((n
 static int ko_keep_pcm(uint32_t id,uint32_t pos,uint32_t count,int16_t *pcm){
  const slc_src_t *s=slc_get(id?3:1);if(!s)return 0;
  const ko_bank_hdr_t *h=id?&ko_bank_second:&ko_bank;
- if(h->codec==KO_CODEC_IMA){slc_fill(s,pcm,pos,count,0,0);return 1;}
- uint32_t want=(pos+h->skip)/576u,offset=(pos+h->skip)%576u,first=want>1?want-2:0,last=want+1u+(offset+count>576u);
- if(last>h->frames)return 0;
- uint32_t a=ko_bank_u32(h->song_off+first*4u),b=ko_bank_u32(h->song_off+last*4u);
- if(b<=a || b-a>840)return 0;
- ko_bank_read(h->song_off+a,ko_mp3_input,b-a);memset(ko_mp3_input+b-a,0,8);
- if(ko_mp3_begin(ko_mp3_input,b-a+8,last-first,offset,count,pcm))return 0;
- int rc;do{fm1_wdt_feed();rc=ko_mp3_step();}while(rc>0);return !rc;
+ if(h->codec!=KO_CODEC_IMA)return 0;   /* (DEAF: IMA ADPCM only) */
+ slc_fill(s,pcm,pos,count,0,0);return 1;
 }
 static int ko_keep_put(int32_t sample){
  uint32_t nibble=ko_usb_encode(sample);

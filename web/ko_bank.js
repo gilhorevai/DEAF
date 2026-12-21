@@ -14,22 +14,14 @@
       if(f[18] || f[19] || f[17] !== (off===0 && version===3 ? HEADER : 0) || f[1] !== (off===0 ? version : 2)) throw Error('Unsupported song descriptor');
       const starts=Array.from({length:f[16]},(_,i)=>u(off+80+i*4));
       if(starts[0] || starts.some((n,i)=>n>=f[6] || (i && n<=starts[i-1]))) throw Error('Invalid chops');
-      if(f[4]===1) { if(f[12] || f[13] || f[6]>f[8]*2) throw Error('Invalid ADPCM duration'); }
-      else {
-        if(f[5]!==22050 || f[12]<3 || f[12]>=16000 || f[13]>2304 || f[6]>f[12]*576-f[13] || (f[12]+1)*4>=f[8]) throw Error('Invalid MP3 duration');
-        const ix=Array.from({length:f[12]+1},(_,i)=>u(f[7]+i*4));
-        if(ix[0]!==ix.length*4 || ix[ix.length-1]!==f[8]) throw Error('Invalid MP3 index');
-        for(let i=0;i<ix.length-1;i++) {
-          const n=ix[i+1]-ix[i], p=f[7]+ix[i], br=b[p+2]>>>4;
-          if(n<=0 || n>210 || ix[i+1]>f[8] || b[p]!==255 || (b[p+1]&254)!==242 || (b[p+2]&12) || br<1 || br>8 || b[p+3]>>>6!==3 || n!==Math.floor(72000*[0,8,16,24,32,40,48,56,64][br]/22050)+((b[p+2]>>>1)&1) || b[p+4+((b[p+1]&1)?0:2)]) throw Error('Unsupported MP3 frame');
-        }
-      }
+      if(f[4]!==1) throw Error('Not an IMA ADPCM bank (DEAF has no MP3 decoder)');   // (PIGEON: 2, MP3)
+      if(f[12] || f[13] || f[6]>f[8]*2) throw Error('Invalid ADPCM duration');
       for(let i=0;i<f[11];i++) {
         const p=off+208+i*28, n=u(p+4), end=u(p+12), rate=u(p+16);
         if(u(p)>f[10] || !n || n>2*(f[10]-u(p)) || u(p+8)>end || end>=n || !rate || rate>65536 || v.getInt16(p+20,true)!==(60+i)*16 || b[p+24]>88 || b[p+25]!==60+i || b[p+26]!==60+i || b[p+27]) throw Error('Invalid drum zone');
       }
       const name=Array.from(b.subarray(off+656,off+664)).map(c=>c>=32 && c<=126 ? String.fromCharCode(c):c===0?'':'?').join('') || 'UNTITLED';
-      return {name,seconds:f[6]/f[5],codec:f[4]===2?'MP3':'ADPCM',bytes:f[8]+f[15]*2,fields:f};
+      return {name,seconds:f[6]/f[5],codec:'ADPCM',bytes:f[8]+f[15]*2,fields:f};
     }
     const songs=[song(0)];
     if(version===3) {

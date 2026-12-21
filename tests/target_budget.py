@@ -146,7 +146,6 @@ def main():
         if re.search(r"^ko_scratch_(?:render|read):", text, re.M):
             print("target: FAIL Scratch code remains in the no-Scratch product")
             return 1
-    fns = functions(dis)
     try:
         fns = functions(dis)
     except (OSError, ValueError) as e:

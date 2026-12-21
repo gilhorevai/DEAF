@@ -2,10 +2,9 @@
 /* Opposite loop edges are prepared outside the audio interrupt. */
 #define KO_BLEND_N 192u
 typedef struct {uint32_t a,b,generation,after;uint16_t n;volatile uint8_t ready;uint8_t reverse;} ko_blend_t;
-/* Reuse the song engine's existing memory: ADPCM needs only its first 1024 B.
- * MP3 already owns a 192-sample loop bridge, so its crossfade reads that bridge
- * directly. Metadata fits in the unused end of either engine-memory layout. */
-#define KO_BLEND_META_OFF 12288u
+/* Reuse the song engine's existing memory: ADPCM needs only its first 1024 B (SLICE's reverse windows), the
+ * crossfades follow, then their metadata. (PIGEON put the metadata at 12288, past its MP3 caches; DEAF has none) */
+#define KO_BLEND_META_OFF (sizeof(slc_rbuf_t) + NVOICE * KO_BLEND_N * 2u)
 static ko_blend_t *ko_blend_data(uint32_t id){return (ko_blend_t *)((uint8_t *)ENG_MEM(id?2:0)+KO_BLEND_META_OFF);}
 ENG_MEM_FITS("loop crossfade",KO_BLEND_META_OFF+NVOICE*sizeof(ko_blend_t));
 static const int16_t *ko_blend_buffer(uint32_t id,uint32_t vi,const slc_src_t *s){

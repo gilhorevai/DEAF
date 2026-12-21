@@ -12,7 +12,7 @@ int main(void)
     cin_left=1;bad+=check("count-in state is explicit",!strcmp(ko_seq_status(),"COUNT-IN / OCT STEP SIZE"));cin_left=0;
     song.sel=0;song.rec=0;song.playing=0;ui_power_on();memset(ko_states,0,sizeof ko_states);
     memset(ko_flash,255,sizeof ko_flash);slc_store_boot();fixture(0,0);fixture(1,1);
-    menu_put(MI_KO,1);ko_states[0].on=1;ko_setup();render_blocks(32);song.sel=0;go_home();
+    ko_states[0].on = 1;ko_states[0].on=1;ko_setup();render_blocks(32);song.sel=0;go_home();
     ko_select(2);ko.zoom=3;ui.force=1;ko_draw();
     /* Hold the viewport fixed while moving a marker. Only its old and new
      * columns should be repainted, with no intermediate blank pixel. */

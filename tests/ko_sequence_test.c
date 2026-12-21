@@ -12,7 +12,7 @@ static uint32_t run_first(int pitch)
 int main(void)
 {
     int bad=0;ui_power_on();memset(ko_states,0,sizeof ko_states);memset(ko_seq,0,sizeof ko_seq);
-    memset(ko_flash,255,sizeof ko_flash);slc_store_boot();fixture(0,0);fixture(1,1);menu_put(MI_KO,1);ko_states[0].on=1;ko_setup();render_blocks(32);
+    memset(ko_flash,255,sizeof ko_flash);slc_store_boot();fixture(0,0);fixture(1,1);ko_states[0].on = 1;ko_states[0].on=1;ko_setup();render_blocks(32);
     ko_table_t tab={0};tab.n=32;for(uint32_t i=0;i<32;i++){tab.chop[i].a=i*1024;tab.chop[i].b=(i+1)*1024;}
     bad+=check("32-chop table retains existing metadata ABI",ko_restore(&tab) && sizeof(ko_record_t)==544);
     int all=1;uint32_t seen=0;for(uint32_t k=0;k<27;k++){int pad=ko_pad(k);seen|=1u<<pad;all &= kb_map(&trk[0],k)==60u+pad;}
