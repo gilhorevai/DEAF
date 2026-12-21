@@ -50,6 +50,8 @@
 #                   autosave kept), a wrong CRC, an autosave between requests, SLOT B1..B32 loading the exact records,
 #                   empty bank slots skipped / refused, projects and user presets keeping a bank voice, stored SLOT values
 #                   (projects, user presets, motion) loading as before.
+# DEAF CHORD (tests/run_deaf_chord_tests.sh): src/deaf_*.c, CoralFlower's chord model / theory with their own tests, the
+#                   STRUM UP / DOWN plan and swing, the auto-bass, the CHORD track's step encoding (docs/DEAF-CHORDS.md).
 # CHORD (tests/chord_test.c): the chord keys (src/chord.c): diatonic triads / sevenths of several scales and roots,
 #                   the fixed shapes and voicings (at most 4 notes), names, MONO plays the root, a release ends
 #                   exactly what its key / MIDI note started, recording, the ARP, MIDI IN, kits ignore CHRD.
@@ -211,6 +213,7 @@ run() { echo "== $1"; shift; "$@" || fail=1; }
 run "package flash boundaries (synthetic SDK)" python3 tests/fm1pkg_test.py
 run "package flash boundaries (Python -O, synthetic SDK)" python3 -O tests/fm1pkg_test.py
 run "#346 fm1_rescue accepts UC25HQ80 (B36014)" python3 tests/fm1_rescue_flash_ids_test.py
+run "DEAF chord core: CoralFlower chords + theory, strum, auto-bass, CHORD step encoding" sh tests/run_deaf_chord_tests.sh
 
 $CC -o "$OUT/storage_test" tests/storage_test.c
 $CC -Ibuild/gen -Ifirmware/src -o "$OUT/signed_audio_scaling_test" tests/signed_audio_scaling_test.c -lm
