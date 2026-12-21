@@ -101,7 +101,7 @@ static void reset(void)
     memset(eng_mem, 0, sizeof eng_mem); memset(eng_mem_owner, 0, sizeof eng_mem_owner);
     memset(fm6_eff, 0, sizeof fm6_eff); memset(fm6_lfo, 0, sizeof fm6_lfo);
     host_progress = 1; host_wire_n = 0;
-    transport_req = panic_req = 0; sx_ready = sx_collect = sx_busy = 0;
+    transport_req = panic_req = 0; sx_made = sx_taken = sx_r = 0; sx_collect = sx_busy = 0;
     so_r = so_w = mi_r = mi_w = 0; midi_in_overflow = 0; usb.config = 1;
     for (i = 0; i < G_COUNT; i++) song.g[i] = GP[i].def;
     song.master_q12 = 4096;

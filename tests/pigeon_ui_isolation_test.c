@@ -46,6 +46,7 @@ int main(void) {
  }
  bad+=check("all menu tabs skip removed rows and wrap in both directions",rows_ok);
  
+ ui.menu_sel=MI_SERIAL;menu_tab();                  /* a stored selection of a removed row: menu_tab() repairs it */
  bad+=check("obsolete menu selections repair safely",ui.menu_sel==mtab_first(MTAB_DISPLAY));
  const uint8_t removed[]={B_FX,B_SCL,B_REC};int removed_ok=1;
  for(uint32_t i=0;i<sizeof removed;i++) {
