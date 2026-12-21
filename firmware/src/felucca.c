@@ -86,6 +86,7 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 #include "../bsp/chip/libc.c"
 #include "lcd.c"
 #include "gfx.c"
+#include "hud.c"                /* DEAF: the BUNKER HUD chrome (panels, rivets, hazard, gauges, logo) */
 
 /* ----------------------------------------------------------- sound --- */
 #include "core.h"
