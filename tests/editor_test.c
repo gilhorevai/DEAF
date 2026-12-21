@@ -66,6 +66,8 @@ static int st_prog(uint32_t off, const void *p, uint32_t n) { (void)off; (void)p
 static int st_erase(uint32_t off) { (void)off; return -1; }
 #include "../firmware/src/storage.c"
 #include "../firmware/src/editor.c"
+/* the BSP queues SysEx frames (sx_made / sx_taken): drop the oldest only when one waits, or sx_taken passes sx_made */
+static void frame_clear(void) { const uint8_t *fp; uint32_t fn; if (ota_frame_get(&fp, &fn)) ota_frame_done(); }
 
 static int check(const char *what, int ok)
 {
@@ -93,7 +95,7 @@ static void reset(void)
 static uint32_t request(uint32_t cmd, const uint8_t *a, uint32_t n)
 {
     uint32_t i;
-    host_wire_n = 0; ota_frame_done();
+    host_wire_n = 0; frame_clear();
     sysex_byte(0xF0); sysex_byte(ED_HDR0); sysex_byte(ED_HDR1); sysex_byte(ED_HDR2); sysex_byte((uint8_t)cmd);
     for (i = 0; i < n; i++) sysex_byte(a[i]);
     sysex_byte(0xF7); ed_service(); host_drain();
@@ -235,13 +237,13 @@ static int framing(void)
     ed_service(); host_drain();
     bad += check("realtime bytes interleaved in SysEx do not enter the editor frame",
                  host_wire_n == 7u && host_wire[4] == ED_PING && host_wire[5] == 0);
-    ota_frame_done(); host_wire_n = 0;
+    frame_clear(); host_wire_n = 0;
     for (i = 0; i < sizeof aborted; i++) sysex_byte(aborted[i]);
     ed_service(); host_drain();
     bad += check("a non-realtime status aborts SysEx without changing parameters",
                  sx_made == sx_taken && !host_wire_n && TSEL->p[P_LEVEL] == TP[P_LEVEL].def);
     bad += check("a valid request works after an aborted frame", request(ED_PING, 0, 0) == 7u);
-    ota_frame_done();
+    frame_clear();
     midi_in_event(0x467DF004u);                          /* F0 7D 46 */
     midi_in_event(0x00004C04u);                          /* unfinished SysEx */
     midi_in_event(0x643C9009u);
@@ -841,19 +843,19 @@ static int usb_burst(void)
     usb_feed(u, usb_frame(f, n, u)); host_wire_n = 0; ed_service(); host_drain();
     bad += check("abort through ep1_take", wire_frames(ED_BACKUP_PUT, &x) == 1u && !x[2] && !ed_bk_put);
 
-    /* two frames back to back, before the reply: the second is dropped whole, the first answered intact */
+    /* two frames back to back, before the reply: the BSP queues them (with back-pressure), so both are taken in order */
     n = put_frame(f, 0, 0, 0);
     usb_feed(u, usb_frame(f, n, u)); host_wire_n = 0; ed_service(); host_drain();
     k = usb_frame(f, put_frame(f, 1, 0, 256), u2);
     k += usb_frame(f, put_frame(f, 1, 256, 256), u2 + k);
     usb_feed(u2, k);
     host_wire_n = 0; ed_service(); ed_service(); host_drain();
-    bad += check("pipelined: the first piece is taken, the second (sent before its reply) dropped whole",
-                 wire_frames(ED_BACKUP_PUT, &x) == 1u && !x[2] && ed_bk_pos == 256u && sx_made == sx_taken);
+    bad += check("pipelined: both pieces are queued and taken in order, each answered",
+                 wire_frames(ED_BACKUP_PUT, &x) == 2u && !x[2] && ed_bk_pos == 512u && sx_made == sx_taken);
     n = put_frame(f, 1, 512, 256);
     usb_feed(u, usb_frame(f, n, u)); host_wire_n = 0; ed_service(); host_drain();
-    bad += check("... so the next piece is refused (rc 1, offset), as a host that waits never sees",
-                 wire_frames(ED_BACKUP_PUT, &x) == 1u && x[2] == 1u && ed_bk_pos == 256u);
+    bad += check("... so the next piece follows at its offset (rc 0)",
+                 wire_frames(ED_BACKUP_PUT, &x) == 1u && !x[2] && ed_bk_pos == 768u);
     request(ED_BACKUP_PUT, (const uint8_t[]){3, 2}, 2);
     return bad;
 }
