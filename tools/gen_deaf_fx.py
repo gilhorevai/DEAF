@@ -114,6 +114,54 @@ STEEL = ["....111",            # a half, 7 x 24: a round plate with a ring, on a
          "....111",
          "..11111",
          "1111111"]
+ZOMBIE_A = ["....111",         # a half, 7 x 24: a zombie, arms out, mouth open, a wound on the chest, legs apart
+            "...1111",
+            "..11111",
+            "..12111",
+            "..11111",
+            "...1112",
+            "....111",
+            "1111111",
+            "1111111",
+            "1.11111",
+            "1.11111",
+            "..11111",
+            "..11211",
+            "..11111",
+            "..11111",
+            "..11111",
+            "..111..",
+            "..111..",
+            "..111..",
+            "..111..",
+            "..111..",
+            "..111..",
+            ".1111..",
+            ".1111.."]
+ZOMBIE_B = ["....111",         # the other step: arms up and a lurch, one leg dragging
+            "...1111",
+            "..11111",
+            "..12111",
+            "1.11111",
+            "1..1112",
+            "1...111",
+            "1.11111",
+            "1111111",
+            "..11111",
+            "..11111",
+            "..11111",
+            "..11211",
+            "..11111",
+            "..11111",
+            "..11111",
+            "..111..",
+            "..111..",
+            "...111.",
+            "...111.",
+            "....11.",
+            "....11.",
+            "...111.",
+            "...111."]
 XHAIR = [[".....111",          # a quarter, 8 x 8: a ring and four ticks, a gap at the centre
           "...11..2",
           "..1....2",
@@ -188,8 +236,9 @@ def sprites():
     d["FLASH"] = [quarter(FLASH_L), quarter(FLASH_M), quarter(FLASH_S)]          # 24, 16, 10 px
     d["SPARK"] = [quarter(q) for q in SPARK]                                     # 10 px
     d["CASING"] = [grid(c) for c in CASING]
-    d["PAPER"] = fall(outline(half(PAPER)))
-    d["STEEL"] = fall(outline(half(STEEL)))
+    za, zb = outline(half(ZOMBIE_A)), outline(half(ZOMBIE_B))
+    d["PAPER"] = fall(za)                                                        # a zombie (A), falling when shot
+    d["STEEL"] = fall(zb)                                                        # a second kind (B), falling when shot
     d["XHAIR"] = [quarter(q) for q in XHAIR]                                     # 16 px
     return d
 

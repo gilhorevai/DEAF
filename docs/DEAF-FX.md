@@ -1,7 +1,7 @@
 # DEAF FX: music-reactive shooting-range animations
 
 Status: wired for the RANGE view (MENU > DISPLAY > HOME: RANGE / RANGE LOW / RANGE OFF; saved in the HOME byte, no settings layout change). The beat-grid window is not wired (see "Wiring steps left"). Host-tested only, not yet seen on the device. All art is original pixel work
-(`tools/gen_deaf_fx.py`): a starburst flash, a tumbling brass case, a spark, a paper silhouette and a steel plate on a
+(`tools/gen_deaf_fx.py`): a starburst flash, a tumbling brass case, a spark, two zombies (arms out, shambling on the beat; they fall when shot) on a
 post as neutral targets, a crosshair, a radar scope. Nothing is taken or traced from a game.
 
 Previews (BUNKER, 2 bars of boom-bap at 90 BPM, kick/snare/hats + a clap, a perc and one chord change), rendered by the

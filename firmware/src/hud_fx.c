@@ -43,6 +43,7 @@ static hfx_t hfx_pool[HFX_POOL];
 static hfx_rect_t hfx_dirty[HFX_DIRTY];
 static uint32_t hfx_ndirty;
 static uint8_t hfx_view, hfx_set;           /* hfx_set: HFX_AUTO .. HFX_FULL (the FX setting) */
+static uint8_t hfx_zw;                                  /* the zombies' shamble frame: flips every two steps, on the beat */
 static uint8_t hfx_tst[RX_TGT_N], hfx_ttt[RX_TGT_N];   /* a target: 0 up, 1..3 falling, 4 down, 5..7 rising, 8 waits to rise */
 static uint8_t hfx_xh, hfx_xh_fire, hfx_kick, hfx_step, hfx_lastring;
 static uint32_t hfx_last_ms, hfx_started;
@@ -270,6 +271,12 @@ static void hfx_event(const hfx_evt_t *ev, uint32_t lv)
         if (hfx_xh != (ev->arg & 15u) >> 1) { hfx_mark_xh(hfx_xh); hfx_xh = (uint8_t)((ev->arg & 15u) >> 1); hfx_mark_xh(hfx_xh); }
         hfx_step = (uint8_t)(ev->arg & 15u);
         hfx_mark_step();
+        if (((hfx_step >> 1) & 1u) != hfx_zw) {         /* the zombies lurch to their other frame */
+            uint32_t z;
+            hfx_zw = (uint8_t)((hfx_step >> 1) & 1u);
+            for (z = 0; z < RX_TGT_N; z++)                  /* (a fallen one changes its kind too: all are drawn again) */
+                hfx_mark_tgt(z);
+        }
         if (hfx_step == 0) hfx_targets_reset();
         break;
     case HFX_KICK:
@@ -502,7 +509,7 @@ static void hfx_range_paint(void)
         fx_panel(4, 30, 232, 16, HUD_NOFILL);
         fx_rect(5, 31, 230, 14, h->header);
         hud_hazard(6 - fx_tx, 32 - fx_ty, 10, 12, ux.theme, h->header, 4, 0);
-        fx_text(20, 29, &AF_S, "RANGE \xb7 FIRE LANE", ux.text, h->header);
+        fx_text(20, 29, &AF_S, "RANGE \xb7 ZOMBIE LANE", ux.text, h->header);
     }
     fx_panel(4, 50, 232, 122, HUD_INSET);                                   /* the lane: the wall, the lanes, the ground */
     if (fx_hit(5, 51, 230, 120)) {
@@ -518,8 +525,8 @@ static void hfx_range_paint(void)
     for (i = 0; i < RX_TGT_N; i++) {                                        /* the pop-up targets */
         static const uint8_t fr[9] = { 0, 1, 2, 3, 3, 2, 1, 0, 3 };
         if (fx_hit(RX_TGT_CX(i) - 8, RX_TGT_Y, TGT_BOX_W, TGT_BOX_H))
-            fx_sprite(&(i & 1 ? HFX_STEEL : HFX_PAPER)[fr[hfx_tst[i]]], RX_TGT_CX(i) - 8, RX_TGT_Y,
-                      i & 1 ? t->steel : t->paper, 0, 1);
+            fx_sprite(&((i ^ hfx_zw) & 1 ? HFX_STEEL : HFX_PAPER)[fr[hfx_tst[i]]], RX_TGT_CX(i) - 8, RX_TGT_Y,
+                      (i ^ hfx_zw) & 1 ? t->steel : t->paper, 0, 1);
     }
     if (fx_hit(RX_TGT_CX(hfx_xh) - 8, RX_XH_Y - 8, 16, 16))                 /* the crosshair */
         fx_sprite(&HFX_XHAIR[hfx_xh_fire ? 1 : 0], RX_TGT_CX(hfx_xh) - 8, RX_XH_Y - 8, hfx_xh_fire ? t->xhf : t->xh, 0, 1);
@@ -626,7 +633,7 @@ static void hud_fx_view(uint32_t view)
     hfx_view = (uint8_t)view;
     for (i = 0; i < HFX_POOL; i++) hfx_pool[i].on = 0;
     for (i = 0; i < RX_TGT_N; i++) { hfx_tst[i] = 0; hfx_ttt[i] = 0; }
-    hfx_xh = 0; hfx_xh_fire = 0; hfx_kick = 0; hfx_step = 0; hfx_ndirty = 0;
+    hfx_xh = 0; hfx_xh_fire = 0; hfx_kick = 0; hfx_step = 0; hfx_zw = 0; hfx_ndirty = 0;
     hfx_lastring = hfx_ring.dropped;
 }
 
