@@ -1616,7 +1616,14 @@ static int test_display_preferences(void)
                  settings.palette == 7 && (turn(EN_K1, 1), settings.palette == 8u) && T_BG == 0u &&
                  str_eq(UI_PALETTES[8].name, "NIGHT") && (turn(EN_K1, 1), settings.palette == UI_BW_INDEX) &&
                  str_eq(UI_PALETTES[UI_BW_INDEX].name, "MONO") && T_BG == 0u && T_TEXT == 0xFFFFu &&
-                 (turn(EN_K1, 1), settings.palette == UI_GREY_INDEX) && str_eq(UI_PALETTES[UI_GREY_INDEX].name, "GREY"));
+                 /* DEAF: the BUNKER palettes follow MONO, then it wraps to GREY */
+                 (turn(EN_K1, 1), str_eq(UI_PALETTES[settings.palette].name, "BUNKER")));
+    {
+        uint32_t steps = 0;
+        while (settings.palette != UI_GREY_INDEX && steps < UI_NPALETTES) { turn(EN_K1, 1); steps++; }
+        bad += check("... and after the BUNKER palettes the knob wraps to GREY", settings.palette == UI_GREY_INDEX &&
+                     str_eq(UI_PALETTES[UI_GREY_INDEX].name, "GREY") && steps == UI_NPALETTES - UI_DEFAULT_INDEX);
+    }
     settings.lowcut = 2;
     ui.menu_sel = MI_LOWCUT;
     press(B_OCTUP);
