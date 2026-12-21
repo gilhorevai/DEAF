@@ -50,6 +50,8 @@
 #                   autosave kept), a wrong CRC, an autosave between requests, SLOT B1..B32 loading the exact records,
 #                   empty bank slots skipped / refused, projects and user presets keeping a bank voice, stored SLOT values
 #                   (projects, user presets, motion) loading as before.
+# DEAF CHORD (tests/run_deaf_chord_tests.sh): src/deaf_*.c, CoralFlower's chord model / theory with their own tests, the
+#                   STRUM UP / DOWN plan and swing, the auto-bass, the CHORD track's step encoding (docs/DEAF-CHORDS.md).
 # CHORD (tests/chord_test.c): the chord keys (src/chord.c): diatonic triads / sevenths of several scales and roots,
 #                   the fixed shapes and voicings (at most 4 notes), names, MONO plays the root, a release ends
 #                   exactly what its key / MIDI note started, recording, the ARP, MIDI IN, kits ignore CHRD.
@@ -211,6 +213,7 @@ run() { echo "== $1"; shift; "$@" || fail=1; }
 run "package flash boundaries (synthetic SDK)" python3 tests/fm1pkg_test.py
 run "package flash boundaries (Python -O, synthetic SDK)" python3 -O tests/fm1pkg_test.py
 run "#346 fm1_rescue accepts UC25HQ80 (B36014)" python3 tests/fm1_rescue_flash_ids_test.py
+run "DEAF chord core: CoralFlower chords + theory, strum, auto-bass, CHORD step encoding" sh tests/run_deaf_chord_tests.sh
 
 $CC -o "$OUT/storage_test" tests/storage_test.c
 $CC -Ibuild/gen -Ifirmware/src -o "$OUT/signed_audio_scaling_test" tests/signed_audio_scaling_test.c -lm
@@ -295,6 +298,8 @@ if [ -f build/gen/felucca_tables.h ]; then
     run "scales: white-key mapping and note lifecycle" "$OUT/scale_test"
     $CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/chord_test" tests/chord_test.c -lm
     run "chord keys: diatonic and fixed chords, voicings, MONO root, releases, recording, ARP, MIDI IN, kits" "$OUT/chord_test"
+    $CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/coral_mode_test" tests/coral_mode_test.c -lm
+    run "CHRD CORAL: CoralFlower's chord engine on the keys, releases end what they started" "$OUT/coral_mode_test"
     $CC -O2 -w -Ibuild/gen -Ifirmware/src -o "$OUT/speaker_test" tests/speaker_test.c -lm
     run "SPEAKER EQ: FLAT / LOWCUT / BASS+ responses, BASS+ harmonics of the bass, the sub cut, no offset after, headroom on a full-scale kick (#180)" "$OUT/speaker_test"
     run "DSP render (ANALOG preset 0)" "$OUT/hostsim" 0 0 1 "$OUT/render.wav"

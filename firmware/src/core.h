@@ -399,3 +399,14 @@ static volatile uint32_t fm1_ms;  /* milliseconds since boot (TIMER4-based, TIME
 /* boot-loop guard (main.c): two boots in a row that die in the first 30 s -> UBOOT */
 #define BOOTGUARD_MAGIC 0x42475244u
 struct { uint32_t magic, failed, pending; } bootguard __attribute__((section(".noinit")));
+
+/* DEAF MENU > CHORD (seq.c chord_strum_ms / chord_bass_oct; saved by settings_persist.c): the stored codes, 0 = the defaults */
+static uint8_t chord_strum_c, chord_bassoct_c;
+static uint8_t chord_cfg_c;                              /* DEAF CORAL HOME: bits 0-1 the algorithm (ALGO order), bits 2-3 the quantize (0 BASIC, 1 FULL, 2 OFF); 0 = CoralFlower's defaults */
+
+/* DEAF CORAL chord editor (CoralFlower's SEL): a chord button's form, edited. 18 buttons (Top 0..10, Side 11..17), 16 bits each,
+ * 0 = the CoralFlower default; bit 15 = edited, bits 0-2 the type, 3-7 the ADD (DEAF_ADDS index), 8-10 the inversion
+ * (0 auto, 1..4 = 0..3), 11-12 the bass degree. Saved in factory[13][4..25] (Top) and factory[12][4..17] (Side) (settings_persist.c) */
+static uint16_t chord_form_c[18];
+static volatile uint8_t coral_btn_sel;                  /* the button the editor edits (a key press picks it) */
+static volatile uint8_t coral_ed_f;                     /* the editor is open (ui.c) */

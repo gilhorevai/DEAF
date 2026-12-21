@@ -1,16 +1,43 @@
 # DEAF
 
-**DEAF** is an open firmware for the M-VAVE FM-1 for making sample-based hip-hop beats and drum loops, with
-automatic chord playing, behind an original retro shooter / war-game "BUNKER HUD" interface. Work in progress.
+**DEAF** is custom firmware for the **M-VAVE FM-1**, made for hip-hop production. It plays chords the way CoralFlower does, keeps every Felucca sound and synth, has hip-hop drum kits and patterns, and wears an original retro-shooter "BUNKER" interface where zombies drop on the beat.
 
-- Built on [Felucca](https://github.com/hugelton/Felucca) by Hügelton Instruments (GPL-3.0-only).
-- Sampler and beat features ported from [PIGEON](https://github.com/TheShrimpBlimp/pigeon) by The Shrimp Blimp (GPL-3.0-only).
-- Chord features ported from [CoralFlower](https://github.com/FicusFicusov/CoralFlower) by FicusFicusov and
-  [ChoralRoot](https://github.com/Quixotic7) by Quixotic7 (GPL-3.0-only).
-- DEAF is GPL-3.0-only, with no warranty. Package identity `FM-1_966`. Rescue mode: hold OCT- at power-on.
+> **Beta.** DEAF is tested by its author on one FM-1. Flashing firmware always carries some risk: **install at your own risk**, and back up first. There is no warranty (GPL-3.0).
 
-Every push builds `deaf.fwsc` on GitHub Actions (see the Actions tab, artifact "packages").
-The rest of this file is Felucca's original README, kept for reference.
+## What you get
+
+- **CORAL chord mode (the home screen).** Same chord engine as CoralFlower. The top keys pick the chord type (M7, M9, s2, s4, m6, m7, m9, M, m and a HOLD button); the bottom keys are the 16 roots in your key. HOLD lights up while pressed. Strum, bass-under-chord, quantize, key, scale and glide are on the four cards. SEL opens the chord editor (type, add, inversion, bass). SELECT picks the bass sound, PRESETS the chord sound, ALGORITHM the chord algorithm.
+- **Everything from Felucca**: all synth engines and presets, the sequencer, FX, projects, USB audio and MIDI.
+- **Hip-hop DRUM kits and patterns** built in.
+- **BUNKER look**: a retro war-game style interface; zombies shamble to the beat and drop as chords play. The RANGE view (MENU > DISPLAY > HOME) is the full zombie lane.
+- Panel labels match the printed FM-1 (SEL, not SCL).
+
+More: [docs/DEAF-CHORDS.md](docs/DEAF-CHORDS.md), [docs/DEAF-FX.md](docs/DEAF-FX.md).
+
+## Install
+
+You need a computer with Chrome or Edge (not a phone).
+
+1. **Back up first.** Open the [Felucca web editor](https://hugelton.github.io/Felucca/webapp/editor/), connect the FM-1 by USB, and use BACKUP > Save.
+2. Download `deaf.fwsc` from the [latest release](../../releases).
+3. Install it with the [Felucca web installer](https://hugelton.github.io/Felucca/webapp/installer/) (the installer has the way back to the official M-VAVE firmware too), or from a command line: `python3 tools/fm1_install.py deaf.fwsc`.
+4. Rescue mode: hold **OCT-** while powering on.
+
+**Restore / go back.** To return to your old setup, put the official firmware (or Felucca) back with the installer, then use BACKUP > Restore in the web editor. DEAF keeps Felucca's save format, with a few chord settings stored in spare bytes, so older backups load.
+
+## Build
+
+`./build.sh` produces `build/deaf.fwsc`. See [BUILDING.md](BUILDING.md).
+
+## Credits and licence
+
+DEAF is GPL-3.0-only, free software with no warranty. It stands on other people's work:
+
+- [Felucca](https://github.com/hugelton/Felucca) by Leo Kuroshita / Hügelton Instruments (GPL-3.0): the base firmware, engines, drum voices and samples.
+- [CoralFlower](https://github.com/FicusFicusov/CoralFlower) by FicusFicusov and [ChoralRoot](https://github.com/Quixotic7) by Quixotic7 (GPL-3.0): the chord engine and the play-screen layout.
+- Everyone else is in [CREDITS.md](CREDITS.md); licences in [LICENSES/](LICENSES/) and [LICENSING.md](LICENSING.md).
+
+DEAF is an independent project and is not affiliated with M-VAVE.
 
 ---
 

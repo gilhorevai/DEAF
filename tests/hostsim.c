@@ -39,6 +39,11 @@ static void fm1_delay_ms(uint32_t ms) { (void)ms; }
 #include "../firmware/bsp/chip/usb.c"
 #include "../firmware/src/midi_uart.c"                /* TRS MIDI IN: its parser (um_byte) feeds midi_in_q */
 #include "../firmware/src/song_chain.c"
+#include "../firmware/src/deaf_theory.c"      /* DEAF chord core, before seq.c as in felucca.c */
+#include "../firmware/src/deaf_chord.c"
+#include "../firmware/src/deaf_strum.c"
+#include "../firmware/src/deaf_bass.c"
+#include "../firmware/src/deaf_chordstep.c"
 #include "../firmware/src/seq.c"
 #define inst (trk[0])                   /* the single-part renders below: part 1 */
 

@@ -161,7 +161,7 @@ static int32_t roll_text(uint32_t k, int32_t x, int32_t y, const char *s, uint16
  * test_head_centres): icons by cv_icon_mid, text by its capitals' band (CAP_IN; the odd row left over above it, as
  * everywhere): M (BPM, the song row, the octave, a message: capitals rows 6..16) from y 2, S (OCT, a key hint: rows 7..15)
  * from y 4 */
-#define HEAD_SY CAP_IN(S, H_HEAD)
+#define HEAD_SY (CAP_IN(S, H_HEAD) + 1)
 #define HEAD_MY CAP_IN(M, H_HEAD)
 #define HEAD_TRK_X 4                                   /* the track cushion's cell */
 #define HEAD_REC_X 20                                  /* the REC mark's cell (ink 23..33), after the slot letter if any */
@@ -982,6 +982,35 @@ static void draw_columns(void)
     char val[12];
     const char *unit;
     (void)motion_mask(song.sel, card_mot_mask);       /* (PLAY OFF: no scan) */
+    if (coral_ed()) {                                   /* DEAF: CoralFlower's SEL: the button's TYPE ADD INV BASS */
+        static const char *const IV[5] = {"AUTO", "ROOT", "1ST", "2ND", "3RD"};
+        static const char *const BS[4] = {"ROOT", "2ND", "3RD", "4TH"};
+        deaf_form_t f;
+        coral_form_get(coral_sel(), &f);
+        draw_column(0, "TYPE", deaf_type_name(f.type), "", VAL(0u), -1, ICON_CHIP);
+        draw_column(1, "ADD", deaf_adds_name(deaf_adds_index(f.add)), "", VAL(1u), -1, ICON_CHORUS);
+        draw_column(2, "INV", IV[clamp((int32_t)f.inv + 1, 0, 4)], "", VAL(2u), -1, ICON_ORDER);
+        draw_column(3, "BASS", BS[f.bass & 3u], "", VAL(3u), -1, ICON_SUB);
+        return;
+    }
+    if (coral_home()) {                                 /* DEAF: CoralFlower's HOME: QUANTIZE KEY SCALE GLIDE */
+        static const char *const QN[3] = {"OFF", "BASIC", "FULL"};
+        const track_t *t = TSEL;
+        const param_desc_t *d;
+        const char *u2;
+        uint32_t q = coral_qnt_ui();
+        draw_column(0, "QUANTIZE", QN[q], "", VAL(0u), -1, ICON_QUANTIZE);
+        d = &TP[P_ROOT];
+        param_format(d, t->p[P_ROOT], val, &u2);
+        draw_column(1, "KEY", val, "", q ? VAL(1u) : T_DIM, RATIO(d, t->p[P_ROOT]), param_icon(d, t->p[P_ROOT]));
+        d = &TP[P_SCALE];
+        param_format(d, t->p[P_SCALE] ? t->p[P_SCALE] : 1, val, &u2);       /* (SCL CHR plays MAJ: CoralFlower's keys are always in a key) */
+        draw_column(2, "SCALE", val, "", q ? VAL(2u) : T_DIM, -1, param_icon(d, t->p[P_SCALE]));
+        d = &TP[P_GLIDE];
+        param_format(d, t->p[P_GLIDE], val, &unit);
+        draw_column(3, "GLIDE", val, unit, VAL(3u), RATIO(d, t->p[P_GLIDE]), param_icon(d, t->p[P_GLIDE]));
+        return;
+    }
     if (ui.home) {
         for (c = 0; c < 4u; c++) {
             int16_t *vp;
@@ -1610,6 +1639,7 @@ static void style_apply(void)
 }
 
 static void ui_draw_page(uint32_t counting);
+static uint8_t range_drawn, hfx_grid_view;
 static void ui_draw(void)
 {
     static uint8_t counting;
@@ -1618,6 +1648,14 @@ static void ui_draw(void)
     if (counting != (uint8_t)seq_counting()) {          /* a count-in began or ended: the page drawn again after it */
         counting = (uint8_t)seq_counting();
         ui.force = 1;
+    }
+    if (coral_name_req) {                               /* a CORAL chord changed: its name in the header */
+        char nm[16];
+        uint32_t ti = (uint32_t)coral_name_req - 1u;
+        coral_name_req = 0;
+        coral_chord_label(ti, nm);
+        if (nm[0] && !ui.menu && !ui.confirm)
+            ui_message(nm);
     }
     if (!scr_frame())                                   /* MENU > SCREEN OFF: dark (or waking), nothing drawn */
         return;
@@ -1676,6 +1714,23 @@ static void ui_draw_page(uint32_t counting)
         page_entered();
     }
     cursor_fix();
+    if (ui.home && home_range()) {                      /* DEAF: HOME > RANGE: the shooting-range screen (hud_fx.c) */
+        if (ui.force || !range_drawn) {
+            hud_fx_set(ui_home_view == HV_RANGE_OFF ? HFX_OFF : ui_home_view == HV_RANGE_LOW ? HFX_LOW : HFX_AUTO);
+            hud_fx_view(HFX_VIEW_RANGE);
+            hud_range_draw();
+            range_drawn = 1;
+        }
+        hud_fx_frame(fm1_ms);
+        if (ui.msg_t) ui.msg_t--;
+        if (ui.bpm_t) ui.bpm_t--;
+        if (ui.hot_t) ui.hot_t--;
+        ui.force = 0;
+        return;
+    }
+    range_drawn = 0;                                    /* (left RANGE: the next visit draws it anew) */
+    if (!(grid_on() && !ui.msg_t && !ui.layer && !song.rec && !seq_counting()))
+        hfx_grid_view = 0;                              /* (the header window is free for text again) */
     if (ui.force)
         draw_frame();
     felucca_dbg.stage = 3;
@@ -1697,5 +1752,13 @@ static void ui_draw_page(uint32_t counting)
         ui.help_t--;
     felucca_dbg.stage = 6;
     draw_foot();
+    if (grid_on() && !ui.msg_t && !ui.layer && !song.rec && !seq_counting()) {   /* DEAF: the header's window on the DRUM grid (hud_fx.c) */
+        if (!hfx_grid_view) {
+            hud_fx_set(ui_home_view == HV_RANGE_OFF ? HFX_OFF : HFX_AUTO);
+            hud_fx_view(HFX_VIEW_GRID);
+            hfx_grid_view = 1;
+        }
+        hud_fx_frame(fm1_ms);
+    }
     ui.force = 0;
 }

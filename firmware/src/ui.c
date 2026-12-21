@@ -105,7 +105,10 @@ static uint32_t sel_mode(void) { return ((ui_prefs2 >> 4) & 1u) | ((ui_prefs2 >>
  * Saved with the settings; read only while LEDS is INV (menu_items.c leds_row) */
 #define ui_leds_inv (favorites.factory[15][25])
 static uint32_t leds_inv(void) { return settings_leds == LEDS_INV && ui_leds_inv - 1u < 2u ? ui_leds_inv : 0u; }
-enum { HV_SCOPE, HV_TRACKS, HV_LEVELS, HV_COUNT };
+/* DEAF: HV_RANGE .. HV_RANGE_OFF: the shooting-range screen on HOME (hud_fx.c) with its FX setting AUTO (full), LOW or OFF; saved in the
+ * same byte as the other HOME looks, so no settings layout changes */
+enum { HV_SCOPE, HV_TRACKS, HV_LEVELS, HV_RANGE, HV_RANGE_LOW, HV_RANGE_OFF, HV_COUNT };
+static int home_range(void) { return ui_home_view >= HV_RANGE && ui_home_view < HV_COUNT; }
 static int home_tracks(void) { return ui_home_view == HV_TRACKS || ui_home_view == HV_LEVELS; }
 static int home_levels(void) { return ui_home_view == HV_LEVELS; }
 enum { RP_CLICK, RP_LEVEL, RP_COUNTIN };
@@ -173,7 +176,7 @@ static struct {
     uint8_t hot_col, hot_t;      /* column whose knob was just turned (drawn white) */
     uint8_t menu;                /* 0 off, 1 list, 2 about + credits, 3 info (1.2) (HOME held) */
     uint8_t menu_sel;            /* MENU: the row (menu_items.c MI_*; its tab MI_TAB), kept while the device runs */
-    uint8_t menu_row[5];         /* MENU: the row last picked in each tab, from its first (ALGORITHM comes back to it) */
+    uint8_t menu_row[6];         /* MENU: the row last picked in each tab, from its first (ALGORITHM comes back to it) */
     uint16_t menu_scroll;        /* continuous ABOUT + CREDITS position, pixels */
     uint32_t menu_sig, home_t0;  /* HOME press time (btn_hold) */
     uint8_t force;               /* full redraw pending */
@@ -226,6 +229,10 @@ static struct {
     volatile uint8_t mpc[NTRK];  /* MIDI Program Change per track, 0x80 | program, 0 none (midi_control.c mpc_io: here
                                   * for the same reason as ml.io; midi_pc_poll) */
 } ui;
+/* DEAF CORAL HOME: the selected track plays CORAL chords (CHRD = CORAL): HOME is CoralFlower's play screen (the chord, its
+ * keys, QUANTIZE KEY SCALE GLIDE; ui_graph.c draw_coral_home, ui_draw.c draw_columns, ui_input.c) */
+static int coral_home(void) { return ui.home && TSEL->p[P_CHRD] == CH_CORAL && ui_home_view == HV_SCOPE; }   /* (MENU > DISPLAY > HOME: SCOPE = the CoralFlower screen; RANGE = the zombies) */
+static int coral_ed(void) { return coral_home() && coral_ed_f; }       /* SEL on it: CoralFlower's chord editor (TYPE ADD INV BASS) */
 
 enum { CF_NONE, CF_CLEAR_SEQ, CF_CLEAR_TRK, CF_OVR_PROJ, CF_OVR_USER, CF_LOAD_PAT,
        CF_DEL_ROW, CF_CLEAR_SONG, CF_INIT_SOUND, CF_CLEAR_MOTION, CF_ERASE_USER, CF_ERASE_PROJ, CF_CLEAN_SOUND,
@@ -805,6 +812,7 @@ static void go_home(void)
 static void home_tap(void)
 {
     uint32_t i = ui.page + 1u;
+    coral_ed_f = 0;
     if (ui.home) {
         ui.fam_last[FAM_TRK] = 0;                     /* (open_family: the family's first, the MIXER) */
         open_family(FAM_TRK);

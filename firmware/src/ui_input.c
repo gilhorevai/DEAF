@@ -1407,6 +1407,14 @@ static void layer_lock_input(uint32_t pressed);
 static int page_tap(uint32_t b)
 {
     uint32_t f;
+    if (b == B_SCL && coral_home()) {                   /* DEAF: CoralFlower's SEL, the chord editor, in and out */
+        coral_ed_f = !coral_ed_f;
+        coral_btn_sel = 0;
+        ui.force = 1;
+        return 1;
+    }
+    if (b != B_SCL)
+        coral_ed_f = 0;
     if (b == B_EDIT && detail_on()) {                    /* DETAIL (1.5.1): the step's CHANCE RATCH NUDGE VEL back */
         if (chain_busy())
             ui_message("STOP TO EDIT");
@@ -1840,10 +1848,22 @@ static void ui_input(void)
     kq |= lay;
     if (!lay && (s = panel_enc(EN_PRESET)) != 0)
         presets_turn(s);
-    if (!lay && (s = panel_enc(EN_ALGO)) != 0)     /* ALGORITHM: the selected track, on every page */
+    if (!lay && (s = panel_enc(EN_ALGO)) != 0 && coral_home()) {   /* DEAF: CoralFlower's ALGORITHM: the chord algorithm */
+        uint32_t a = (uint32_t)clamp((int32_t)coral_algo_i() + (s > 0 ? 1 : -1), 0, 3);
+        chord_cfg_c = (uint8_t)((chord_cfg_c & ~3u) | a);
+        settings_save();
+        ui.force = 1;
+    } else if (!lay && s != 0)                     /* ALGORITHM: the selected track, on every page */
         track_select((uint32_t)clamp((int32_t)song.sel + (s > 0 ? 1 : -1), 0, NTRK - 1));
     if ((s = glo ? sel : panel_enc(EN_SELECT)) != 0) {   /* SELECT knob = global tempo; */
-        if (!glo && sel_mode() >= SEL_MODW) {         /* MENU > SELECT MODW / VEL (1.5.6, #84): it plays */
+        if (!glo && coral_home() && !lay && !kq) {      /* DEAF: CoralFlower's SELECT: the bass sound (another track's preset;
+                                                         * PRESETS the chord sound; the tempo: GLO + SELECT) */
+            uint8_t keep = song.sel;
+            song.sel = (uint8_t)coral_bass_trk(keep);
+            presets_turn(s);
+            song.sel = keep;
+            ui.force = 1;
+        } else if (!glo && sel_mode() >= SEL_MODW) {         /* MENU > SELECT MODW / VEL (1.5.6, #84): it plays */
             sel_play(sel_mode(), s);
         } else if (!glo && sel_mode() == SEL_PAGE) {   /* MENU > SELECT PAGE (1.5.5, #188): the pages, a detent
                                                          * each (ui.c page_turn); the tempo is GLO + SELECT, CLOCK's
@@ -1887,7 +1907,39 @@ static void ui_input(void)
             ui.hot_col = (uint8_t)k;
             ui.hot_t = 40;
         }
-        if (ui.home) {
+        if (coral_ed()) {                               /* DEAF: SEL's TYPE ADD INV BASS of the chord button picked */
+            uint32_t bi = coral_sel();
+            int32_t dd = s > 0 ? 1 : -1;
+            deaf_form_t f;
+            coral_form_get(bi, &f);
+            if (k == 0u) {
+                f.type = (uint8_t)clamp((int32_t)f.type + dd, 0, DEAF_NTYPES - 1);
+            } else if (k == 1u) {
+                int32_t ai = deaf_adds_index(f.add);
+                ai = clamp((ai < 0 ? (dd > 0 ? -1 : DEAF_NADDS) : ai) + dd, 0, DEAF_NADDS - 1);
+                f.add = DEAF_ADDS[ai];
+            } else if (k == 2u) {
+                f.inv = (int8_t)clamp((int32_t)f.inv + dd, -1, 3);
+            } else {
+                f.bass = (uint8_t)clamp((int32_t)f.bass + dd, 0, 3);
+            }
+            coral_form_put(bi, &f);
+            settings_save();
+            ui.force = 1;
+        } else if (coral_home()) {                      /* DEAF: QUANTIZE (own), KEY SCALE GLIDE (the track's) */
+            if (k == 0u) {
+                uint32_t q = coral_qnt_ui();
+                q = (uint32_t)clamp((int32_t)q + (s > 0 ? 1 : -1), 0, 2);
+                chord_cfg_c = (uint8_t)((chord_cfg_c & ~0x0Cu) | (q == 1u ? 0u : q == 2u ? 1u : 2u) << 2);
+                settings_save();
+            } else {
+                static const uint8_t ID[4] = {0, P_ROOT, P_SCALE, P_GLIDE};
+                int16_t *vp = &TSEL->p[ID[k]];
+                const param_desc_t *d = &TP[ID[k]];
+                *vp = (int16_t)param_turn(d, *vp ? *vp : (ID[k] == P_SCALE ? 1 : 0), accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
+                if (ID[k] != P_GLIDE) settings_save();
+            }
+        } else if (ui.home) {
             int16_t *vp;
             const param_desc_t *d = home_param(k, &vp);
             *vp = (int16_t)param_turn(d, *vp, accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
