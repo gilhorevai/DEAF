@@ -87,7 +87,7 @@ static __attribute__((noinline)) int c1_wait(void) { return fm1_cpu1_wait(); }  
 #include "lcd.c"
 #include "gfx.c"
 #include "hud.c"                /* DEAF: the BUNKER HUD chrome (panels, rivets, hazard, gauges, logo) */
-#include "hud_fx.c"             /* DEAF: the RANGE FX (event ring, effect pool, dirty-rect drawing; not wired yet) */
+#include "hud_fx.c"             /* DEAF: the RANGE FX (effect pool, dirty-rect drawing: HOME > RANGE, ui_draw.c) */
 
 /* ----------------------------------------------------------- sound --- */
 #include "core.h"

@@ -1,6 +1,6 @@
 # DEAF FX: music-reactive shooting-range animations
 
-Status: built and host-tested, **not wired** (see "Wiring steps left"). All art is original pixel work
+Status: wired for the RANGE view (MENU > DISPLAY > HOME: RANGE / RANGE LOW / RANGE OFF; saved in the HOME byte, no settings layout change). The beat-grid window is not wired (see "Wiring steps left"). Host-tested only, not yet seen on the device. All art is original pixel work
 (`tools/gen_deaf_fx.py`): a starburst flash, a tumbling brass case, a spark, a paper silhouette and a steel plate on a
 post as neutral targets, a crosshair, a radar scope. Nothing is taken or traced from a game.
 
@@ -76,7 +76,7 @@ python -m ziglang cc -Wall -I$T -Ifirmware/src tests/hud_fx_render.c -o $T/hud_f
 python tools/preview_deaf_fx.py          # the four GIFs
 ```
 
-## Wiring steps left (nothing below is done)
+## Wiring steps left (1-3 are done for the RANGE view: seq.c pushes, ui_draw.c draws, HOME holds the setting; the grid window and step 4 are open)
 
 1. `hud_fx_view(HFX_VIEW_RANGE / HFX_VIEW_GRID)` when a view is entered; for RANGE call `hud_range_draw()` once, then
    `hud_fx_frame(ms)` once per UI pass (main.c's ~15 ms loop). For the grid, replace `hfx_grid_paint()` by the real header

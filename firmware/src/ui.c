@@ -105,7 +105,10 @@ static uint32_t sel_mode(void) { return ((ui_prefs2 >> 4) & 1u) | ((ui_prefs2 >>
  * Saved with the settings; read only while LEDS is INV (menu_items.c leds_row) */
 #define ui_leds_inv (favorites.factory[15][25])
 static uint32_t leds_inv(void) { return settings_leds == LEDS_INV && ui_leds_inv - 1u < 2u ? ui_leds_inv : 0u; }
-enum { HV_SCOPE, HV_TRACKS, HV_LEVELS, HV_COUNT };
+/* DEAF: HV_RANGE .. HV_RANGE_OFF: the shooting-range screen on HOME (hud_fx.c) with its FX setting AUTO (full), LOW or OFF; saved in the
+ * same byte as the other HOME looks, so no settings layout changes */
+enum { HV_SCOPE, HV_TRACKS, HV_LEVELS, HV_RANGE, HV_RANGE_LOW, HV_RANGE_OFF, HV_COUNT };
+static int home_range(void) { return ui_home_view >= HV_RANGE && ui_home_view < HV_COUNT; }
 static int home_tracks(void) { return ui_home_view == HV_TRACKS || ui_home_view == HV_LEVELS; }
 static int home_levels(void) { return ui_home_view == HV_LEVELS; }
 enum { RP_CLICK, RP_LEVEL, RP_COUNTIN };

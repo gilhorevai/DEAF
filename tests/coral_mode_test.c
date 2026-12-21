@@ -33,6 +33,28 @@ int main(void)
     uint32_t n1, n2;
     bad += check("the layout has the keys the test uses", r >= 0 && b >= 0);
     reset();
+    {   hfx_evt_t e; uint32_t got = 0;               /* RANGE view: a new chord pings the radar (and a lone root does not) */
+        while (hfx_ring_pop(&hfx_ring, &e)) ;
+        keys(1u << r);
+        while (hfx_ring_pop(&hfx_ring, &e)) got += e.kind == HFX_CHORD;
+        bad += check("a lone root key pushes no radar ping", got == 0u);
+        keys(0);
+        keys((1u << r) | (1u << b));
+        while (hfx_ring_pop(&hfx_ring, &e)) got += e.kind == HFX_CHORD;
+        bad += check("a chord (button + root) pushes one radar ping", got == 1u);
+        keys(0);
+    }
+    {   uint32_t f;                                  /* HOME > RANGE draws, and leaves cleanly (every look of it) */
+        for (f = HV_RANGE; f <= HV_RANGE_OFF; f++) {
+            reset();
+            ui_home_view = (uint8_t)f; ui.home = 1; ui.force = 1;
+            hud_fx_push(HFX_KICK, 100, 0); hud_fx_push(HFX_STEP, 0, 1); hud_fx_push(HFX_CHORD, 0, 7);
+            for (n1 = 0; n1 < 40u; n1++) { fm1_ms += 15u; ui_draw(); }
+            bad += check("HOME > RANGE: draws 40 frames and takes in its events", hfx_ring_count(&hfx_ring) == 0u && !ui.force);
+            ui.home = 0; ui.force = 1; ui_draw(); ui_home_view = 0u;
+        }
+    }
+    reset();
     keys(1u << r);
     n1 = ngated(&trk[0]);
     bad += check("a root key alone sounds something", n1 >= 1u && coral_n[0] == n1);

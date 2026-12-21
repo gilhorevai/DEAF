@@ -31,10 +31,13 @@ typedef struct {
     volatile uint8_t dropped;   /* written by the writer only (wraps; the reader diffs it) */
 } hfx_ring_t;
 
+/* one core, one byte index: a volatile read plus a compiler barrier orders it (this target has no atomic builtins) */
+static inline uint8_t hfx_ld(const volatile uint8_t *p) { uint8_t v = *p; __asm__ volatile("" ::: "memory"); return v; }
+
 static inline uint32_t hfx_ring_push(hfx_ring_t *r, uint32_t kind, uint32_t vel, uint32_t arg)
 {
     uint8_t h = r->head, n = (uint8_t)((h + 1u) & (HFX_RING - 1u));
-    if (n == __atomic_load_n(&r->tail, __ATOMIC_ACQUIRE)) {
+    if (n == hfx_ld(&r->tail)) {
         r->dropped = (uint8_t)(r->dropped + 1u);
         return 0;
     }
@@ -42,23 +45,25 @@ static inline uint32_t hfx_ring_push(hfx_ring_t *r, uint32_t kind, uint32_t vel,
     r->e[h].vel = (uint8_t)(vel > 127u ? 127u : vel);
     r->e[h].arg = (uint8_t)arg;
     r->e[h].pad = 0;
-    __atomic_store_n(&r->head, n, __ATOMIC_RELEASE);        /* publish after the payload */
+    __asm__ volatile("" ::: "memory");
+    r->head = n;        /* publish after the payload */
     return 1;
 }
 
 static inline uint32_t hfx_ring_pop(hfx_ring_t *r, hfx_evt_t *out)
 {
     uint8_t t = r->tail;
-    if (t == __atomic_load_n(&r->head, __ATOMIC_ACQUIRE))
+    if (t == hfx_ld(&r->head))
         return 0;
     *out = r->e[t];
-    __atomic_store_n(&r->tail, (uint8_t)((t + 1u) & (HFX_RING - 1u)), __ATOMIC_RELEASE);
+    __asm__ volatile("" ::: "memory");
+    r->tail = (uint8_t)((t + 1u) & (HFX_RING - 1u));
     return 1;
 }
 
 static inline uint32_t hfx_ring_count(const hfx_ring_t *r)      /* reader side: events waiting */
 {
-    return (uint32_t)((__atomic_load_n(&r->head, __ATOMIC_ACQUIRE) - r->tail) & (HFX_RING - 1u));
+    return (uint32_t)((hfx_ld(&r->head) - r->tail) & (HFX_RING - 1u));
 }
 
 /* the FX setting (a menu value; persistence comes with the wiring: settings_persist.c, one byte) */
@@ -78,3 +83,10 @@ static inline uint32_t hfx_ring_count(const hfx_ring_t *r)      /* reader side: 
 #define HFX_PX_BUDGET   6000u   /* pixels pushed to the LCD per frame (~8 ms at 12 MHz SPI); the rest waits a frame */
 #define HFX_BEHIND      12u     /* a backlog above this is "behind": older non-STEP events are dropped */
 #define HFX_KEEP        4u      /* ... keeping the newest HFX_KEEP of them */
+
+/* the audio -> UI ring and THE audio-side call (here, not in hud_fx.c, so seq.c can push without the drawing code) */
+static hfx_ring_t hfx_ring;
+static inline void hud_fx_push(uint32_t kind, uint32_t vel, uint32_t arg)
+{
+    hfx_ring_push(&hfx_ring, kind, vel, arg);
+}

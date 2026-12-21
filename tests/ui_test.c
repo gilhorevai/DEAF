@@ -146,6 +146,8 @@ static struct { uint32_t stage; } felucca_dbg;
 #define FELUCCA_VERSION "TEST"
 #endif
 #include "../firmware/src/gfx.c"
+#include "../firmware/src/hud.c"
+#include "../firmware/src/hud_fx.c"
 #include "../firmware/src/panel.c"
 #include "../firmware/src/ui.c"
 #include "../firmware/src/menu_items.c"
@@ -9476,9 +9478,10 @@ static int test_home_tracks(void)
     int16_t v0;
     ui_power_on();
     memcpy(before, favorites.factory[15], 32);
-    ok = ui_home_view == 0u && !home_tracks() && menu_get(MI_HOME) == 0u && menu_n(MI_HOME) == 3u &&
+    ok = ui_home_view == 0u && !home_tracks() && menu_get(MI_HOME) == 0u && menu_n(MI_HOME) == 6u &&
          str_eq(MI_NAME[MI_HOME], "HOME") && str_eq(menu_vname(MI_HOME, 0), "SCOPE") &&
-         str_eq(menu_vname(MI_HOME, 1), "TRACKS") && str_eq(menu_vname(MI_HOME, 2), "LEVELS") &&   /* (1.5: LEVELS) */
+         str_eq(menu_vname(MI_HOME, 1), "TRACKS") && str_eq(menu_vname(MI_HOME, 2), "LEVELS") && str_eq(menu_vname(MI_HOME, 3), "RANGE") &&   /* (1.5: LEVELS; DEAF: RANGE, LOW, OFF) */
+         str_eq(menu_vname(MI_HOME, 4), "RANGE LOW") && str_eq(menu_vname(MI_HOME, 5), "RANGE OFF") &&
          MI_TAB[MI_HOME] == MTAB_DISPLAY && MI_HOME < MI_VALUES;
     menu_put(MI_HOME, 1);
     ok &= ui_home_view == 1u && home_tracks() && menu_get(MI_HOME) == 1u;
@@ -9500,8 +9503,9 @@ static int test_home_tracks(void)
     for (i = 0; i < 7u; i++) turn(EN_PRESET, 1);
     ok = ui.menu == 1 && ui.menu_sel == MI_HOME;
     turn(EN_K1, 1); ok &= home_tracks() && !home_levels();
-    turn(EN_K3, 1); ok &= home_levels();               /* (1.5: LEVELS, the last) */
-    turn(EN_K3, 1); ok &= home_levels();               /* (stops there) */
+    turn(EN_K3, 1); ok &= home_levels();               /* (1.5: LEVELS) */
+    turn(EN_K3, 1); ok &= home_range() && ui_home_view == HV_RANGE;   /* (DEAF: RANGE next, then LOW and OFF the last) */
+    press(B_OCTDN); ok &= home_levels();
     press(B_OCTDN); ok &= home_tracks() && !home_levels();
     press(B_OCTDN); ok &= !home_tracks();
     press(B_OCTUP); ok &= home_tracks();

@@ -39,7 +39,6 @@ typedef struct {                            /* counters for tests and tuning (ne
 } hfx_stats_t;
 
 #define HFX_DIRTY 16
-static hfx_ring_t hfx_ring;                 /* the audio -> UI ring (the writer calls hud_fx_push) */
 static hfx_t hfx_pool[HFX_POOL];
 static hfx_rect_t hfx_dirty[HFX_DIRTY];
 static uint32_t hfx_ndirty;
@@ -48,11 +47,6 @@ static uint8_t hfx_tst[RX_TGT_N], hfx_ttt[RX_TGT_N];   /* a target: 0 up, 1..3 f
 static uint8_t hfx_xh, hfx_xh_fire, hfx_kick, hfx_step, hfx_lastring;
 static uint32_t hfx_last_ms, hfx_started;
 static hfx_stats_t hfx_st;
-
-static inline void hud_fx_push(uint32_t kind, uint32_t vel, uint32_t arg)     /* THE audio-side call */
-{
-    hfx_ring_push(&hfx_ring, kind, vel, arg);
-}
 
 static uint32_t hfx_level(void)
 {

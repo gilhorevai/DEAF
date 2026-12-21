@@ -1610,6 +1610,7 @@ static void style_apply(void)
 }
 
 static void ui_draw_page(uint32_t counting);
+static uint8_t range_drawn;
 static void ui_draw(void)
 {
     static uint8_t counting;
@@ -1676,6 +1677,21 @@ static void ui_draw_page(uint32_t counting)
         page_entered();
     }
     cursor_fix();
+    if (ui.home && home_range()) {                      /* DEAF: HOME > RANGE: the shooting-range screen (hud_fx.c) */
+        if (ui.force || !range_drawn) {
+            hud_fx_set(ui_home_view == HV_RANGE_OFF ? HFX_OFF : ui_home_view == HV_RANGE_LOW ? HFX_LOW : HFX_AUTO);
+            hud_fx_view(HFX_VIEW_RANGE);
+            hud_range_draw();
+            range_drawn = 1;
+        }
+        hud_fx_frame(fm1_ms);
+        if (ui.msg_t) ui.msg_t--;
+        if (ui.bpm_t) ui.bpm_t--;
+        if (ui.hot_t) ui.hot_t--;
+        ui.force = 0;
+        return;
+    }
+    range_drawn = 0;                                    /* (left RANGE: the next visit draws it anew) */
     if (ui.force)
         draw_frame();
     felucca_dbg.stage = 3;

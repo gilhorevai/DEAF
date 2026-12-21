@@ -172,6 +172,7 @@ static uint32_t kb_map(const track_t *t, uint32_t k)
 }
 
 #include "chord.c"
+#include "hud_fx.h"                /* DEAF: hud_fx_push, the RANGE animations' event ring (the writer side only) */
 
 /* ------------------------------------------------------------- arp --- */
 static void arp_add(track_t *t, uint32_t note)
@@ -819,7 +820,8 @@ static void coral_key(uint32_t k, track_t *t, int down)
         coral_ready = 1;
     }
     coral_sync(t, ti);
-    deaf_chord_key(&coral[ti], (int)k, down);
+    if (deaf_chord_key(&coral[ti], (int)k, down) && down && coral[ti].out.sounding && !coral[ti].out.single)
+        hud_fx_push(HFX_CHORD, 0, (uint32_t)coral[ti].out.root_pc % 12u);     /* DEAF: the RANGE view's radar ping */
     if (coral[ti].out.sounding) {
         for (i = 0; i < coral[ti].out.n && nn < DEAF_MAX_NOTES; i++)
             now[nn++] = coral[ti].out.note[i];
@@ -1123,6 +1125,8 @@ static int seq_miss(const track_t *t, const step_t *s, uint32_t idx)
 #define SEQ_REP (1u << 16)
 #define SEQ_ROLLED (1u << 17)   /* seq_tick rolled the chance already (before the step's parameter locks): it passed */
 #define SEQ_MISS (1u << 18)     /* .. it failed: nothing plays */
+/* the RANGE view's shot per DRUM lane: KICK SNARE CLAP HAT HAT(open) TOM RIM PERC */
+static const uint8_t HFX_LANE_KIND[NLANE] = {HFX_KICK, HFX_SNARE, HFX_CLAP, HFX_HAT, HFX_HAT, HFX_PERC, HFX_PERC, HFX_PERC};
 static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint32_t idx, uint32_t period, uint32_t skip)
 {
     uint32_t i, j, gate = period * (uint32_t)t->p[P_SGATE] / 128u;
@@ -1132,7 +1136,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
     uint32_t next_tie = seq_steps(t)[(idx + 1u) % len].time == ST_TIE;
     uint32_t hits = step_ratchet(s);
     uint8_t nn[4 + NLANE], vv[4 + NLANE];           /* the notes it plays: its notes, then its hits */
-    uint32_t m = 0, sk = 0;
+    uint32_t m = 0, sk = 0, mn;
     /* QNT SEQ: the step's notes (not the lane hits) snap to the scale as they play; never on a drum kit, the slices
      * or another engine that maps the keys itself. SEQ+T (#218): moved by TRN first, as the keys are. seq_notes keeps
      * the notes that sound: their note-offs match */
@@ -1141,6 +1145,8 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
     int32_t qtrn = qseq && t->p[P_QUANT] == QN_SEQT ? t->p[P_TRANS] : 0;
     if (!(skip & SEQ_REP)) {
         t->rat_left = 0;
+        if (t == &trk[0])                           /* DEAF: one step tick for the RANGE view's crosshair */
+            hud_fx_push(HFX_STEP, 0, idx & 15u);
         if ((skip & SEQ_MISS) || (!(skip & SEQ_ROLLED) && seq_miss(t, s, idx))) {
             seq_release(t);
             return;
@@ -1176,6 +1182,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
         sk |= ((skip >> i) & 1u) << m;
         m++;
     }
+    mn = m;
     for (i = 0; i < NLANE; i++)
         if ((s->hit >> i) & 1u) {
             nn[m] = DRUM_LANE_NOTE[i];
@@ -1187,8 +1194,11 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
     if (!slide_in)
         seq_release(t);
     for (i = 0; i < m; i++)
-        if (!((sk >> i) & 1u))
+        if (!((sk >> i) & 1u)) {
             trk_note_on(t, nn[i], vv[i]);
+            if (i >= mn || drum_track(t))           /* DEAF: the RANGE view's shots (a lane hit, or any note of a DRUM track) */
+                hud_fx_push(HFX_LANE_KIND[drum_lane(nn[i])], vv[i], idx & 15u);
+        }
     if (slide_in)                                   /* release what is not held over */
         for (i = 0; i < t->seq_n; i++) {
             for (j = 0; j < m && nn[j] != t->seq_notes[i]; j++)
