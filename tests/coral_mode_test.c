@@ -16,7 +16,7 @@ static void reset(void)
 {
     ui_power_on();
     memset(kb_chn, 0, sizeof kb_chn); memset(kb_coral, 0, sizeof kb_coral); memset(mchord, 0, sizeof mchord);
-    memset(coral_on, 0, sizeof coral_on); memset(coral_n, 0, sizeof coral_n); coral_ready = 0;
+    memset(coral_on, 0, sizeof coral_on); coral_qn = 0; trk[0].p[P_VOIC] = VC_CLOSE; memset(coral_n, 0, sizeof coral_n); coral_ready = 0;
     fm1_in.notes = kb_prev = 0; mo_w = mo_r = 0; usb.config = 1;
     trk[0].p[P_VOICE] = V_POLY; trk[0].p[P_SCALE] = 1; trk[0].p[P_ROOT] = 0;   /* C major, POLY */
     trk[0].p[P_CHRD] = CH_CORAL;
@@ -51,6 +51,46 @@ int main(void)
     bad += check("CHRD OFF plays exactly one note as before", ngated(&trk[0]) == 1u && coral_n[0] == 0u);
     keys(0);
     bad += check("... and ends it", ngated(&trk[0]) == 0u);
+    /* STRU: the first note at once, the rest a gap apart; releasing before they are due cancels them */
+    reset();
+    trk[0].p[P_VOIC] = VC_STRUP;
+    keys(1u << b);
+    keys(1u << b | 1u << r);
+    n1 = ngated(&trk[0]);
+    bad += check("STRU: only the first note at once, the others wait", n1 == 1u && coral_qn >= 2u && coral_n[0] >= 3u);
+    for (int i = 0; i < 40 * (int)FS / 1000 / CTL * 8; i++) events_block(CTL);
+    n2 = ngated(&trk[0]);
+    bad += check("STRU: after the gaps the whole chord sounds", n2 >= 3u && coral_qn == 0u);
+    keys(0);
+    bad += check("STRU: release ends all of it", ngated(&trk[0]) == 0u);
+    reset();
+    trk[0].p[P_VOIC] = VC_STRUD;
+    keys(1u << b);
+    keys(1u << b | 1u << r);
+    keys(0);                                           /* let go before the strum finishes */
+    for (int i = 0; i < 40 * (int)FS / 1000 / CTL * 8; i++) events_block(CTL);
+    bad += check("STRD: a chord released mid-strum leaves nothing sounding or queued", ngated(&trk[0]) == 0u && coral_qn == 0u);
+    /* +OCT: the auto-bass under the chord */
+    reset();
+    trk[0].p[P_VOIC] = VC_BASS;
+    keys(1u << b);
+    keys(1u << b | 1u << r);
+    n1 = 0;
+    for (uint32_t i = 0; i < coral_n[0]; i++) n1 += coral_on[0][i] < 56u;
+    bad += check("+OCT: a bass note below G3 joins the chord", n1 >= 1u && ngated(&trk[0]) == coral_n[0]);
+    keys(0);
+    bad += check("+OCT: release ends the bass too", ngated(&trk[0]) == 0u);
+    /* recording: the chord goes into one step (at most the 4 notes a step holds) */
+    reset();
+    trk[0].p[P_CHRD] = CH_CORAL;
+    track_t *t0 = &trk[0];
+    song.rec = 1; song.playing = 1; t0->seq_idx = 0; t0->seq_pos = 0;
+    keys(1u << b);
+    keys(1u << b | 1u << r);
+    bad += check("recording: the CORAL chord lands in one step (3 or 4 notes)", t0->step[0].n >= 3u && t0->step[0].n <= 4u &&
+                 t0->step[0].time == ST_NOTE);
+    keys(0);
+    song.rec = 0; song.playing = 0;
     printf("CORAL mode: %s\n", bad ? "FAILED" : "PASSED");
     return bad != 0;
 }

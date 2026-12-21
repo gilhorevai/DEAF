@@ -764,7 +764,7 @@ static __attribute__((noinline)) void perf_key_remap(void)
  * like so many keys. KEY and SCALE follow the track's ROOT and SCALE. Not wired yet: STRUM, auto-bass, the chord
  * track's step encoding and the CHORD screens (docs/DEAF-CHORDS.md "Still to do" 3 to 6). */
 static deaf_chord_t coral[NTRK];
-static uint8_t coral_on[NTRK][DEAF_MAX_NOTES], coral_n[NTRK];   /* the notes this track's CORAL keys started */
+static uint8_t coral_on[NTRK][DEAF_MAX_NOTES + 2u], coral_n[NTRK];   /* the notes this track's CORAL keys started */
 static uint8_t coral_ready, kb_coral[27];                      /* per key: it went down as a CORAL key */
 static const uint8_t CORAL_SCALE[16] = {                        /* Felucca SCALE_MASK order -> DEAF_SC_* */
     DEAF_SC_CHROMATIC, DEAF_SC_MAJOR, DEAF_SC_MINOR, DEAF_SC_DORIAN, DEAF_SC_MIXOLYDIAN, DEAF_SC_MAJ_PENT,
@@ -779,11 +779,37 @@ static void coral_sync(track_t *t, uint32_t ti)                  /* KEY / SCALE 
     if (cfg.tonic != coral[ti].cfg.tonic || cfg.scale != coral[ti].cfg.scale)
         deaf_chord_config(&coral[ti], &cfg);
 }
-/* a CORAL key went down / up: start and end exactly the notes the chord gained and lost */
+/* strummed notes wait here until their time (samples), then start: events_block */
+#define CORAL_Q 24u
+static struct { uint32_t due; uint8_t ti, note, vel, key; } coral_q[CORAL_Q];
+static uint8_t coral_qn;
+static void coral_start(track_t *t, uint32_t k, uint32_t note, uint32_t vel)
+{
+    uint32_t mc = trk_midi_ch(trk_index(t));
+    in_key = (uint8_t)(k + 1u);
+    input_on(t, note, vel);
+    in_key = 0;
+    midi_out_event(0x09u | (0x90u | mc) << 8 | note << 16 | vel << 24);
+}
+static void coral_q_run(uint32_t n)                              /* a block of n samples passed */
+{
+    uint32_t i = 0;
+    while (i < coral_qn) {
+        if (coral_q[i].due <= n) {
+            coral_start(&trk[coral_q[i].ti % NTRK], coral_q[i].key, coral_q[i].note, coral_q[i].vel);
+            coral_q[i] = coral_q[--coral_qn];
+        } else {
+            coral_q[i].due -= n;
+            i++;
+        }
+    }
+}
+/* a CORAL key went down / up: start and end exactly the notes the chord gained and lost. VOIC: +OCT adds the
+ * auto-bass (deaf_bass_of, zone E1..G3), STRU / STRD strum the notes that start (deaf_strum_plan, 40 ms apart) */
 static void coral_key(uint32_t k, track_t *t, int down)
 {
-    uint32_t ti = trk_index(t) % NTRK, i, j, mc = trk_midi_ch(ti), vel = kb_vel;
-    uint8_t now[DEAF_MAX_NOTES], nn = 0;
+    uint32_t ti = trk_index(t) % NTRK, i, j, mc = trk_midi_ch(ti), vel = kb_vel, voic = (uint32_t)t->p[P_VOIC];
+    uint8_t now[DEAF_MAX_NOTES + 2u], add[DEAF_MAX_NOTES + 2u], nn = 0, na = 0;
     if (!coral_ready) {
         for (i = 0; i < NTRK; i++) {
             deaf_chord_cfg_t cfg;
@@ -794,25 +820,59 @@ static void coral_key(uint32_t k, track_t *t, int down)
     }
     coral_sync(t, ti);
     deaf_chord_key(&coral[ti], (int)k, down);
-    if (coral[ti].out.sounding)
+    if (coral[ti].out.sounding) {
         for (i = 0; i < coral[ti].out.n && nn < DEAF_MAX_NOTES; i++)
             now[nn++] = coral[ti].out.note[i];
+        if (voic == VC_BASS && !coral[ti].out.single) {          /* the bass under the chord */
+            deaf_bass_cfg_t bc;
+            uint8_t bn[2];
+            int nb, q;
+            deaf_bass_defaults(&bc);
+            nb = deaf_bass_of(&coral[ti].out, &bc, bn);
+            for (q = 0; q < nb; q++) {
+                for (j = 0; j < nn && now[j] != bn[q]; j++) {}
+                if (j == nn)
+                    now[nn++] = bn[q];
+            }
+        }
+    }
     for (i = 0; i < coral_n[ti]; i++) {                         /* ended */
         for (j = 0; j < nn && now[j] != coral_on[ti][i]; j++) {}
         if (j == nn) {
-            input_off(t, coral_on[ti][i]);
-            midi_out_event(0x08u | (0x80u | mc) << 8 | (uint32_t)coral_on[ti][i] << 16);
+            for (j = 0; j < coral_qn && !(coral_q[j].ti == ti && coral_q[j].note == coral_on[ti][i]); j++) {}
+            if (j < coral_qn) {                                 /* it never started: just forget it */
+                coral_q[j] = coral_q[--coral_qn];
+            } else {
+                input_off(t, coral_on[ti][i]);
+                midi_out_event(0x08u | (0x80u | mc) << 8 | (uint32_t)coral_on[ti][i] << 16);
+            }
         }
     }
-    in_key = (uint8_t)(k + 1u);
-    for (j = 0; j < nn; j++) {                                  /* started */
+    for (j = 0; j < nn; j++) {                                  /* the notes that are new */
         for (i = 0; i < coral_n[ti] && coral_on[ti][i] != now[j]; i++) {}
-        if (i == coral_n[ti]) {
-            input_on(t, now[j], vel);
-            midi_out_event(0x09u | (0x90u | mc) << 8 | (uint32_t)now[j] << 16 | vel << 24);
-        }
+        if (i == coral_n[ti])
+            add[na++] = now[j];
     }
-    in_key = 0;
+    if ((voic == VC_STRUP || voic == VC_STRUD) && na > 1u) {
+        deaf_strum_t sp;
+        uint32_t gap = deaf_strum_gap(DEAF_STRUM_DEF_MS, (uint32_t)FS);
+        deaf_strum_plan(&sp, add, (int)na, voic == VC_STRUP ? DEAF_STRUM_UP : DEAF_STRUM_DOWN, 1, 0, gap, 0);
+        for (i = 0; i < sp.n; i++) {
+            if (sp.at[i] == 0u || coral_qn >= CORAL_Q) {
+                coral_start(t, k, sp.note[i], vel);
+            } else {
+                coral_q[coral_qn].due = sp.at[i];
+                coral_q[coral_qn].ti = (uint8_t)ti;
+                coral_q[coral_qn].note = sp.note[i];
+                coral_q[coral_qn].vel = (uint8_t)vel;
+                coral_q[coral_qn].key = (uint8_t)k;
+                coral_qn++;
+            }
+        }
+    } else {
+        for (i = 0; i < na; i++)
+            coral_start(t, k, add[i], vel);
+    }
     for (i = 0; i < nn; i++)
         coral_on[ti][i] = now[i];
     coral_n[ti] = nn;
@@ -1448,6 +1508,8 @@ static int32_t click_beat_now(void)
 static void events_block(uint32_t n)
 {
     uint32_t i, pr, seq_n = n;
+    if (coral_qn)
+        coral_q_run(n);                             /* DEAF: strummed CORAL notes that are due */
     uint32_t clock_mode = (uint32_t)song.g[G_CLOCK];
     if (midi_clock.mode != clock_mode) {
         seq_stop();
