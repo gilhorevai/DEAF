@@ -195,6 +195,13 @@ static const struct {
      * now that the arpeggiator is the track's and a preset no longer switches it on */
     {"ARP", {48, 51, 55, 60, 63, 67, 72, 75, 48, 51, 55, 60, 63, 67, 72, 75},       /* 13 */
      {1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0}},
+    /* DEAF hip-hop (appended: the numbers above stay). DRUM, GM notes: 36 kick, 38 snare, 42 / 46 closed / open hat */
+    {"BOOMBAP", {36, 0, 42, 0, 38, 0, 42, 36, 42, 0, 36, 0, 38, 0, 42, 46},         /* 14 90 BPM, swing it */
+     {1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0}},
+    {"TRAP", {36, 42, 42, 42, 38, 42, 42, 42, 0, 42, 36, 42, 38, 42, 42, 42},       /* 15 140 BPM, ratcheted hats */
+     {1, 0, 0, 0, 1, 0, 0, 16, 0, 0, 0, 8, 1, 0, 0, 16}},
+    {"808", {36, 0, 0, 36, 0, 0, 0, 39, 36, 0, 0, 0, 0, 34, 0, 0},                  /* 16 a sub line, held */
+     {1, T_, 0, 0, T_, T_, 0, 0, 1, T_, T_, 0, 0, 0, T_, T_}},
 };
 #undef T_
 #define NPATTERNS (sizeof PATTERNS / sizeof PATTERNS[0])
