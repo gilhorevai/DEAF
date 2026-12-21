@@ -1610,7 +1610,7 @@ static void style_apply(void)
 }
 
 static void ui_draw_page(uint32_t counting);
-static uint8_t range_drawn;
+static uint8_t range_drawn, hfx_grid_view;
 static void ui_draw(void)
 {
     static uint8_t counting;
@@ -1700,6 +1700,8 @@ static void ui_draw_page(uint32_t counting)
         return;
     }
     range_drawn = 0;                                    /* (left RANGE: the next visit draws it anew) */
+    if (!(grid_on() && !ui.msg_t && !ui.layer && !song.rec && !seq_counting()))
+        hfx_grid_view = 0;                              /* (the header window is free for text again) */
     if (ui.force)
         draw_frame();
     felucca_dbg.stage = 3;
@@ -1721,5 +1723,13 @@ static void ui_draw_page(uint32_t counting)
         ui.help_t--;
     felucca_dbg.stage = 6;
     draw_foot();
+    if (grid_on() && !ui.msg_t && !ui.layer && !song.rec && !seq_counting()) {   /* DEAF: the header's window on the DRUM grid (hud_fx.c) */
+        if (!hfx_grid_view) {
+            hud_fx_set(ui_home_view == HV_RANGE_OFF ? HFX_OFF : HFX_AUTO);
+            hud_fx_view(HFX_VIEW_GRID);
+            hfx_grid_view = 1;
+        }
+        hud_fx_frame(fm1_ms);
+    }
     ui.force = 0;
 }

@@ -115,6 +115,26 @@ int main(void)
                  t0->step[0].time == ST_NOTE);
     keys(0);
     song.rec = 0; song.playing = 0;
+    /* playback: a recorded chord strums (STRU) and takes a bass (+OCT) as the live keys do */
+    reset();
+    {   uint32_t p0, i2, g1, g2; step_t *st = &t0->step[3];
+        memset(st, 0, sizeof *st);
+        st->n = 3; st->note[0] = 60; st->note[1] = 64; st->note[2] = 67; st->time = ST_NOTE; st->vel = 100;
+        t0->p[P_SLEN] = 16; t0->p[P_SGATE] = 120; t0->p[P_CHRD] = CH_CORAL; t0->p[P_VOIC] = VC_STRUP;
+        p0 = div_samples((uint32_t)t0->p[P_SDIV]);
+        seq_step(t0, st, 3, p0, 0);
+        g1 = ngated(t0);
+        for (i2 = 0; i2 < 120u; i2++) events_block(CTL);        /* 3840 samples: past the strum, inside the gate */
+        g2 = ngated(t0);
+        bad += check("playback: a recorded chord strums (one note now, all three after the strum)", g1 == 1u && g2 == 3u);
+        seq_release(t0);
+        for (i2 = 0; i2 < 4u; i2++) events_block(CTL);
+        bad += check("playback: letting the step go ends the strummed notes", ngated(t0) == 0u);
+        t0->p[P_VOIC] = VC_BASS;
+        seq_step(t0, st, 3, p0, 0);
+        bad += check("playback: +OCT adds a bass note under the recorded chord", ngated(t0) == 4u);
+        seq_release(t0);
+    }
     printf("CORAL mode: %s\n", bad ? "FAILED" : "PASSED");
     return bad != 0;
 }

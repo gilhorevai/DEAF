@@ -553,10 +553,10 @@ static void hfx_range_paint(void)
     }
 }
 
-/* the grid's header window: the plate only (the real header paints more: the wiring swaps this painter) */
+/* the grid's header window: the header's own background (the window is empty there: ui_draw.c only runs it with no
+ * message, layer, recording mark or count-in), so only the live effects show over it */
 static void hfx_grid_paint(void)
 {
-    fx_rect(GR_X, GR_Y, GR_W, GR_H, hud_tones()->plate);
 }
 
 /* paint one screen rectangle (<= 48 x 48) from the scene, then the live effects over it, and push it */

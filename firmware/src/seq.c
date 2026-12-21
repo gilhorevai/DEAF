@@ -803,12 +803,25 @@ static void coral_start(track_t *t, uint32_t k, uint32_t note, uint32_t vel)
     in_key = 0;
     midi_out_event(0x09u | (0x90u | mc) << 8 | note << 16 | vel << 24);
 }
+#define CORAL_SEQ 0xFFu                                          /* coral_q key: a note of a playing step (seq_step) */
+static void coral_seq_start(track_t *t, uint32_t note, uint32_t vel)
+{
+    uint32_t i;
+    for (i = 0; i < t->seq_n; i++)                               /* only while the step still holds it (not let go) */
+        if (t->seq_notes[i] == note) {
+            trk_note_on(t, note, vel);
+            return;
+        }
+}
 static void coral_q_run(uint32_t n)                              /* a block of n samples passed */
 {
     uint32_t i = 0;
     while (i < coral_qn) {
         if (coral_q[i].due <= n) {
-            coral_start(&trk[coral_q[i].ti % NTRK], coral_q[i].key, coral_q[i].note, coral_q[i].vel);
+            if (coral_q[i].key == CORAL_SEQ)
+                coral_seq_start(&trk[coral_q[i].ti % NTRK], coral_q[i].note, coral_q[i].vel);
+            else
+                coral_start(&trk[coral_q[i].ti % NTRK], coral_q[i].key, coral_q[i].note, coral_q[i].vel);
             coral_q[i] = coral_q[--coral_qn];
         } else {
             coral_q[i].due -= n;
@@ -1150,7 +1163,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
     uint32_t next_tie = seq_steps(t)[(idx + 1u) % len].time == ST_TIE;
     uint32_t hits = step_ratchet(s);
     uint8_t nn[4 + NLANE], vv[4 + NLANE];           /* the notes it plays: its notes, then its hits */
-    uint32_t m = 0, sk = 0, mn;
+    uint32_t m = 0, sk = 0, sm = 0, mn, mh;
     /* QNT SEQ: the step's notes (not the lane hits) snap to the scale as they play; never on a drum kit, the slices
      * or another engine that maps the keys itself. SEQ+T (#218): moved by TRN first, as the keys are. seq_notes keeps
      * the notes that sound: their note-offs match */
@@ -1204,13 +1217,51 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
             sk |= ((skip >> (8u + i)) & 1u) << m;
             m++;
         }
+    mh = m;
+    if (t->p[P_CHRD] == CH_CORAL && t->p[P_VOIC] == VC_BASS && mn && m < 4u + NLANE) {   /* DEAF: a recorded chord, +OCT: its bass */
+        uint32_t lo = nn[0], b;
+        for (i = 1; i < mn; i++)
+            lo = nn[i] < lo ? nn[i] : lo;
+        b = 28u + (lo % 12u + 12u - 28u % 12u) % 12u;           /* the root's pitch class in the bass zone E1..G3 */
+        for (i = 0; i < m && nn[i] != b; i++)
+            ;
+        if (i == m) {
+            nn[m] = (uint8_t)b;
+            vv[m] = vv[0];
+            m++;
+        }
+    }
     t->slide_glide = (uint8_t)slide_in;
     if (!slide_in)
         seq_release(t);
+    if (!slide_in && mn > 1u && t->p[P_CHRD] == CH_CORAL && (t->p[P_VOIC] == VC_STRUP || t->p[P_VOIC] == VC_STRUD)) {
+        deaf_strum_t sp;                                        /* DEAF: a recorded chord strums as the keys do (STRU / STRD) */
+        uint32_t gap = deaf_strum_gap(DEAF_STRUM_DEF_MS, (uint32_t)FS), ti = trk_index(t) % NTRK;
+        uint8_t cn[4];
+        for (i = 0; i < mn && i < 4u; i++)
+            cn[i] = nn[i];
+        deaf_strum_plan(&sp, cn, (int)(mn < 4u ? mn : 4u), t->p[P_VOIC] == VC_STRUP ? DEAF_STRUM_UP : DEAF_STRUM_DOWN, 1, 0, gap, gate);
+        for (i = 0; i < sp.n; i++) {
+            uint32_t j2;
+            for (j2 = 0; j2 < mn && nn[j2] != sp.note[i]; j2++)
+                ;
+            if (j2 < mn && (sp.at[i] == 0u || coral_qn >= CORAL_Q)) {
+                trk_note_on(t, sp.note[i], vv[j2]);
+            } else if (j2 < mn) {
+                coral_q[coral_qn].due = sp.at[i];
+                coral_q[coral_qn].ti = (uint8_t)ti;
+                coral_q[coral_qn].note = sp.note[i];
+                coral_q[coral_qn].vel = vv[j2];
+                coral_q[coral_qn].key = CORAL_SEQ;
+                coral_qn++;
+            }
+        }
+        sm = (1u << mn) - 1u;                                   /* (the chord's notes started above: later ones from coral_q) */
+    }
     for (i = 0; i < m; i++)
-        if (!((sk >> i) & 1u)) {
+        if (!((sk >> i) & 1u) && !((sm >> i) & 1u)) {
             trk_note_on(t, nn[i], vv[i]);
-            if (i >= mn || drum_track(t))           /* DEAF: the RANGE view's shots (a lane hit, or any note of a DRUM track) */
+            if ((i >= mn && i < mh) || (drum_track(t) && i < mh))           /* DEAF: the RANGE view's shots (a lane hit, or any note of a DRUM track) */
                 hud_fx_push(HFX_LANE_KIND[drum_lane(nn[i])], vv[i], idx & 15u);
         }
     if (slide_in)                                   /* release what is not held over */
