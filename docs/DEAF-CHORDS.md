@@ -178,3 +178,13 @@ or 120 ms; default 40) and **BASS OCT** (the +OCT bass note's octave, -3..+3; de
 recorded chords on playback (VOIC STRU / STRD / +OCT). Stored in `favorites.factory[13][30..31]` (bytes no engine uses; the saved
 record keeps its size and version), 0 = the old behaviour, so an older save reads exactly as before and an unknown code reads as
 the default. The editor's MENU_DESC does not list them (device only).
+
+## CORAL HOME (CoralFlower's play screen)
+
+A track with CHRD = CORAL shows CoralFlower's screen on HOME: the chord and its numeral, the chord-button pills, the
+root cells, and the cards QUANTIZE / KEY / SCALE / GLIDE. ALGORITHM turns the chord algorithm there (Top+Lock, Top,
+Side+Lock, Side); on every other page it still picks the track. SEL (the button Felucca calls SCL) opens the chord
+editor: press a chord button's key, then KNOB 1-4 = TYPE / ADD / INV / BASS (saved in factory[13][4..25] and
+[12][4..17]). PRESETS = the chord sound, SELECT = the bass sound (the bass note plays on track 2, or track 1 when the
+chords are on track 2), tempo = GLO + SELECT. OCT-/OCT+ move the chords. A recorded chord's bass note plays on the
+bass track too. The first start sets track 1 to CORAL with bass and applies BUNKER (chord_cfg_c bits 4 and 5).

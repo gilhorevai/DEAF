@@ -188,7 +188,10 @@ int main(void)
         bad += check("playback: letting the step go ends the strummed notes", ngated(t0) == 0u);
         t0->p[P_VOIC] = VC_BASS;
         seq_step(t0, st, 3, p0, 0);
-        bad += check("playback: +OCT adds a bass note under the recorded chord", ngated(t0) == 4u);
+        bad += check("playback: +OCT puts a bass note on the bass track, the chord stays on its own", ngated(t0) == 3u && ngated(&trk[1]) == 1u);
+        seq_release(t0);
+        for (i2 = 0; i2 < 4u; i2++) events_block(CTL);
+        bad += check("playback: letting the step go ends the bass too", ngated(t0) == 0u && ngated(&trk[1]) == 0u);
         seq_release(t0);
     }
     {   persist_t p;                                 /* MENU > CHORD: the values, their saved bytes, an old save, a bad byte */

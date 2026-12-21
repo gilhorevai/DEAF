@@ -767,6 +767,7 @@ static __attribute__((noinline)) void perf_key_remap(void)
 static deaf_chord_t coral[NTRK];
 static uint8_t coral_on[NTRK][DEAF_MAX_NOTES + 2u], coral_n[NTRK];   /* the notes this track's CORAL keys started */
 static uint8_t coral_bon[NTRK][2], coral_bn[NTRK];                  /* the bass notes this track's CORAL keys started, on its bass track */
+static uint8_t coral_sbass[NTRK];                                    /* a playing step's bass note (+1) on the bass track */
 static uint8_t coral_ready, kb_coral[27];                      /* per key: it went down as a CORAL key */
 static const uint8_t CORAL_SCALE[16] = {                        /* Felucca SCALE_MASK order -> DEAF_SC_* */
     DEAF_SC_CHROMATIC, DEAF_SC_MAJOR, DEAF_SC_MINOR, DEAF_SC_DORIAN, DEAF_SC_MIXOLYDIAN, DEAF_SC_MAJ_PENT,
@@ -1192,9 +1193,14 @@ static void seq_start(void)
     perf_start();                                  /* perform.c: its 1/16 grid too */
 }
 
+static uint32_t coral_bass_trk(uint32_t ti);
 static void seq_release(track_t *t)
 {
-    uint32_t i;
+    uint32_t i, ti = trk_index(t) % NTRK;
+    if (coral_sbass[ti]) {                          /* DEAF: the step's bass note, on the bass track */
+        trk_note_off(&trk[coral_bass_trk(ti)], (uint32_t)coral_sbass[ti] - 1u);
+        coral_sbass[ti] = 0;
+    }
     for (i = 0; i < t->seq_n; i++)
         trk_note_off(t, t->seq_notes[i]);
     t->seq_n = 0;
@@ -1328,6 +1334,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
             sk |= ((skip >> (8u + i)) & 1u) << m;
             m++;
         }
+    int32_t sbass = -1;
     mh = m;
     if (t->p[P_CHRD] == CH_CORAL && t->p[P_VOIC] == VC_BASS && mn && m < 4u + NLANE) {   /* DEAF: a recorded chord, +OCT: its bass */
         uint32_t lo = nn[0], b;
@@ -1335,17 +1342,18 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
             lo = nn[i] < lo ? nn[i] : lo;
         b = 28u + (lo % 12u + 12u - 28u % 12u) % 12u;           /* the root's pitch class in the bass zone E1..G3 */
         b = (uint32_t)clamp((int32_t)b + 12 * chord_bass_oct(), 12, 96);
-        for (i = 0; i < m && nn[i] != b; i++)
-            ;
-        if (i == m) {
-            nn[m] = (uint8_t)b;
-            vv[m] = vv[0];
-            m++;
-        }
+        sbass = (int32_t)b;                                     /* (the bass track plays it, after the release below) */
     }
     t->slide_glide = (uint8_t)slide_in;
     if (!slide_in)
         seq_release(t);
+    if (sbass >= 0) {
+        uint32_t ti2 = trk_index(t) % NTRK;
+        if (coral_sbass[ti2])
+            trk_note_off(&trk[coral_bass_trk(ti2)], (uint32_t)coral_sbass[ti2] - 1u);
+        trk_note_on(&trk[coral_bass_trk(ti2)], (uint32_t)sbass, vv[0]);
+        coral_sbass[ti2] = (uint8_t)(sbass + 1);
+    }
     if (!slide_in && mn > 1u && t->p[P_CHRD] == CH_CORAL && (t->p[P_VOIC] == VC_STRUP || t->p[P_VOIC] == VC_STRUD)) {
         deaf_strum_t sp;                                        /* DEAF: a recorded chord strums as the keys do (STRU / STRD) */
         uint32_t gap = deaf_strum_gap(chord_strum_ms(), (uint32_t)FS), ti = trk_index(t) % NTRK;
