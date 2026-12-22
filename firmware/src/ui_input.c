@@ -419,6 +419,8 @@ static void ui_leds(void)
         led_put(nl, panel.btn[FAM_BTN[fam]], 1);
     if ((k = arp_led()) != 2u && (!ui.layer || layer_btn() != B_ARP))
         led_put(nl, panel.btn[B_ARP], FAM_BTN[fam] == B_ARP ? !k : (int)k);   /* (on ARP's page: dark flashes) */
+    if (rpt_on && !ui.layer && rpt_takes(TSEL))         /* DEAF REPEAT: lit while it is on; a key repeating: with the beat */
+        led_put(nl, panel.btn[B_ARP], !rpt_held || beat_pos < beat_samples() / 2u);
     if (!ui.layer && (perf_latched || perf_k[0] || perf_k[1] || perf_k[2] || perf_k[3]))
         led_put(nl, panel.btn[B_FX], 1);                /* FX LATCH: lit while an effect or a macro is on */
     if (ui.layer)                                       /* the layer's button breathes while its map is up */
@@ -1447,6 +1449,18 @@ static int layer_allowed(void);
 static uint32_t ly_bit(uint32_t l);
 static void layer_lock_input(uint32_t pressed);
 
+/* DEAF REPEAT (seq.c repeat.c): the rates' names, when ARP went down, and a knob's turn while it repeats */
+static const char RPT_NAME[RPT_NRATE][5] = {"1/4", "1/8", "1/8T", "1/16", "16T", "1/32", "32T", "1/64"};
+static uint32_t rpt_t0;
+static int rpt_turn(int32_t s)
+{
+    if (!(rpt_mom || (rpt_on && rpt_held)))
+        return 0;
+    rpt_rate = (uint8_t)clamp((int32_t)rpt_rate + (s > 0 ? 1 : -1), 0, (int32_t)RPT_NRATE - 1);
+    ui_say("REPEAT ", RPT_NAME[rpt_rate]);
+    return 1;
+}
+
 /* a page button let go (they act on release; a layer's own button: layer_gesture). 1: it acted (EDIT on STEP, USER,
  * PROJECT, AUTOMATION) instead of opening a page */
 static int page_tap(uint32_t b)
@@ -1460,6 +1474,13 @@ static int page_tap(uint32_t b)
     }
     if (b != B_SCL)
         coral_ed_f = 0;
+    if (b == B_ARP && rpt_takes(TSEL) && fm1_ms - rpt_t0 < 400u && FAM_BTN[cur_fam()] != B_ARP) {   /* DEAF: a tap on a DRUM track */
+        rpt_on = !rpt_on;                               /* (ARP held, or a track with its ARP on: the ARP page) */
+        ui_say("REPEAT ", rpt_on ? RPT_NAME[rpt_rate % RPT_NRATE] : "OFF");
+        if (rpt_on)
+            str_cpy(ui.msg2, "HOLD A DRUM KEY", sizeof ui.msg2);
+        return 1;
+    }
     if (b == B_EDIT && detail_on()) {                    /* DETAIL (1.5.1): the step's CHANCE RATCH NUDGE VEL back */
         if (chain_busy())
             ui_message("STOP TO EDIT");
@@ -1622,6 +1643,10 @@ static void ui_input(void)
     if (!ui.menu)
         usb_serial_apply();                             /* (MENU > USB SERIAL: when the menu has closed) */
     settings_later_poll();                              /* (#197: LIST / FAV written once the view is left or idle) */
+    if (rpt_mom && !((fm1_in.buttons >> panel.btn[B_ARP]) & 1u))
+        rpt_mom = 0;                                    /* DEAF REPEAT: ARP let go */
+    if (rpt_mom && (notes || rpt_held))
+        ui.pg_down &= (uint16_t)~(1u << panel.btn[B_ARP]);   /* (it repeated: its release does nothing else) */
     follow_poll();                                      /* (1.6, #242: SEQ's roll follows the play position) */
     if (scr_input(pressed, notes))                      /* MENU > SCREEN OFF: dark, or the wake gesture: swallowed */
         return;                                         /* (before the buttons' timers: no tap or hold after it) */
@@ -1849,6 +1874,10 @@ static void ui_input(void)
         default:                                        /* page buttons (GLO SCL ENV LFO EDIT ARP): when let go */
             if (!lay)                                   /* (with FX held: swallowed) */
                 ui.pg_down |= (uint16_t)(1u << id);
+            if (!lay && b == B_ARP) {                   /* DEAF: held on a DRUM track, its keys repeat */
+                rpt_t0 = fm1_ms;
+                rpt_mom = (uint8_t)rpt_takes(TSEL);
+            }
             break;
         }
     }
@@ -1932,6 +1961,10 @@ static void ui_input(void)
         uint64_t held;
         if ((s = panel_enc(EN_K1 + k)) == 0)
             continue;
+        if (rpt_turn(s)) {                              /* DEAF REPEAT: its rate (ARP held: its release opens nothing) */
+            ui.pg_down &= (uint16_t)~(1u << panel.btn[B_ARP]);
+            continue;
+        }
         if (mom_down())                                 /* (LFO + a knob, MOMENTARY or not: LFO's release opens no page) */
             ui.pg_down &= (uint16_t)~(1u << panel.btn[B_LFO]);
         if ((held = lock_held()) != 0u) {               /* a step held on STEP: KNOB k locks (parameter locks) */

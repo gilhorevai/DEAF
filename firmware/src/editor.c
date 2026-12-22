@@ -313,7 +313,10 @@ static void ed_step_put(step_t *st, const uint8_t *a, uint32_t na)
     }
     if (na >= 15u && a[14] && a[14] <= NCOND) step_set_chance_v(st, 100u + a[14]);
     else if (na >= 12u && (na >= 15u || a[11] < 100u || !step_cond(st))) step_set_chance(st, a[11] <= 100u ? a[11] : 100u);
-    if (na >= 13u) step_set_ratchet(st, a[12]);
+    if (na >= 13u && a[12] != step_ratchet(st)) {
+        step_set_ratchet(st, a[12]);
+        if (step_rat_lanes(st) != 0xFFu) step_rat_set(st, 0xFFu);   /* DEAF: a new RATCH: every lane's */
+    }
     if (na >= 14u) step_set_nudge(st, (int32_t)(a[13] & 15u) - 8);
     ui.force = 1;
 }

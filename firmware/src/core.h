@@ -212,6 +212,25 @@ static void step_set_ratchet(step_t *s, uint32_t hits)
 {
     s->flags = (uint8_t)((s->flags & ~SF_RATCH) | ((hits < 1u ? 0u : hits > 4u ? 3u : hits - 1u) << SF_RATCH_SH));
 }
+/* DEAF: the lanes a DRUM step's RATCH repeats, bit l = lane l. All of them (0xFF), as in every other pattern, unless REPEAT
+ * recorded it (repeat.c): then its lanes alone, kept in the note slots such a step has free (notes past n are saved as they
+ * are and play nothing; a firmware that does not know them repeats the whole step) */
+#define RL_MARK1 0x7Du
+#define RL_MARK3 0x52u
+static uint32_t step_rat_lanes(const step_t *s)
+{
+    if (s->n > 1u || step_ratchet(s) < 2u || s->note[1] != RL_MARK1 || (s->note[3] & 0xFEu) != RL_MARK3)
+        return 0xFFu;
+    return (s->note[2] & 0x7Fu) | (s->note[3] & 1u) << 7;
+}
+static void step_rat_set(step_t *s, uint32_t m)      /* (m 0xFF: all) */
+{
+    if (s->n > 1u)
+        return;
+    s->note[1] = (uint8_t)(m == 0xFFu ? 0u : RL_MARK1);
+    s->note[2] = (uint8_t)(m == 0xFFu ? 0u : m & 0x7Fu);
+    s->note[3] = (uint8_t)(m == 0xFFu ? 0u : RL_MARK3 | m >> 7);
+}
 /* NUDGE (1.2, #162, D98): a step's timing, in 1/NUDGE_DIV of the track's DIV, -8..+7 (half a step early .. 7/16 late);
  * live recording keeps it, SEQ > AUTOMATION's NUDGE rows and STEP (steps held + PRESETS) set it, the track's QUANTIZE
  * OFF (P_SQNT, AUTOMATION's QUANTIZE row) plays it (seq.c seq_tick).

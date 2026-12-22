@@ -1225,6 +1225,8 @@ static __attribute__((noinline)) void kb_lat(uint32_t k)
 }
 #endif
 
+#include "repeat.c"                                /* DEAF: hold a drum key to repeat it (key_on, key_off above) */
+
 static void keyboard_block(void)
 {
     uint32_t cur = fm1_in.notes, ch, k;
@@ -1268,6 +1270,12 @@ static void keyboard_block(void)
                 kb_note[k] = (uint8_t)kb_map(&trk[kb_trk[k]], k);
             if (kb_note[k] == KB_SILENT)
                 continue;
+            if ((rpt_on | rpt_mom) && rpt_takes(&trk[kb_trk[k]])) {   /* DEAF REPEAT: rpt_tick plays it, in this block or in time */
+                kb_chn[k] = 0;
+                rpt_held |= 1u << k;
+                rpt_pend |= 1u << k;
+                continue;
+            }
             key_on(k, &trk[kb_trk[k]]);
 #ifdef FM1_INPUT_LAT
             kb_lat(k);
@@ -1280,6 +1288,7 @@ static void keyboard_block(void)
             }
             if (kb_note[k] == KB_SILENT)
                 continue;
+            rpt_held &= ~(1u << k);
             key_off(k, &trk[kb_trk[k] % NTRK]);
         }
     }
@@ -1424,7 +1433,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
     uint32_t next_tie = seq_steps(t)[(idx + 1u) % len].time == ST_TIE;
     uint32_t hits = step_ratchet(s);
     uint8_t nn[4 + NLANE], vv[4 + NLANE];           /* the notes it plays: its notes, then its hits */
-    uint32_t m = 0, sk = 0, sm = 0, mn, mh;
+    uint32_t m = 0, sk = 0, sm = 0, mn, mh, rl = 0xFFu;
     /* QNT SEQ: the step's notes (not the lane hits) snap to the scale as they play; never on a drum kit, the slices
      * or another engine that maps the keys itself. SEQ+T (#218): moved by TRN first, as the keys are. seq_notes keeps
      * the notes that sound: their note-offs match */
@@ -1456,7 +1465,9 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
         if (!(skip & SEQ_REP))
             t->rat_left = (uint8_t)(hits - 1u);
     }
-    for (i = 0; i < s->n && i < 4u; i++) {
+    if ((skip & SEQ_REP) && s->hit)
+        rl = step_rat_lanes(s);                     /* DEAF: the lanes this RATCH repeats (all but for a recorded REPEAT) */
+    for (i = 0; i < s->n && i < 4u && rl == 0xFFu; i++) {
         uint32_t x = s->note[i];
         if (qseq) {                                 /* QNT SEQ: onto the scale now; two notes snapping */
             x = (uint32_t)clamp(scale_snap(t, (int32_t)x + qtrn), 0, 127);   /* together play once */
@@ -1472,7 +1483,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
     }
     mn = m;
     for (i = 0; i < NLANE; i++)
-        if ((s->hit >> i) & 1u) {
+        if (((s->hit & rl) >> i) & 1u) {
             nn[m] = DRUM_LANE_NOTE[i];
             vv[m] = (uint8_t)((s->acc >> i) & 1u ? 127u : vel);
             sk |= ((skip >> (8u + i)) & 1u) << m;
@@ -1523,6 +1534,8 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
             trk_note_on(t, nn[i], vv[i]);
             if ((i >= mn && i < mh) || (drum_track(t) && i < mh))           /* DEAF: the RANGE view's shots (a lane hit, or any note of a DRUM track) */
                 hud_fx_push(HFX_LANE_KIND[drum_lane(nn[i])], vv[i], idx & 15u);
+            if (i >= mn && i < mh)
+                rpt_seq[trk_index(t) % NTRK] |= (uint8_t)(1u << drum_lane(nn[i]));   /* DEAF REPEAT: played, not twice */
         }
     if (slide_in)                                   /* release what is not held over */
         for (i = 0; i < t->seq_n; i++) {
@@ -1962,6 +1975,7 @@ static void events_block(uint32_t n)
         cin_record();
     if (song.playing)
         click_tick(seq_n);
+    rpt_tick(n);
     for (i = 0; i < NPART; i++) {
         uint32_t arp_n = clock_mode ? midi_grid_advance(&midi_arp_grid[i], seq_n, (uint32_t)trk[i].p[P_ARATE]) : n;
         arp_step(&trk[i], arp_n, clock_mode && song.playing ? arp_n : n);

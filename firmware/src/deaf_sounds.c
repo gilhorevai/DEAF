@@ -21,11 +21,11 @@ static const preset_t ANALOG_PRESETS[] = {
 #define ANALOG_NFE 12u                                /* the factory's, up to here */
     /* the 808s: a sine with a long fall and no sustain. The drive and the filter's opening give the overtones a small
      * speaker needs to show the note. One voice: notes that overlap run on, and GLIDE's bend into each other */
-    {"808 BASS", {3, 0, 0, 0, 62, 0, 60, 24}, {0, 108, 0, 62}, 22, 1, FX(0, 0, 0, 0), PAT(16)},
-    {"808 GLIDE", {3, 0, 0, 0, 62, 0, 60, 24}, {0, 114, 24, 66}, 18, 1, FX(0, 0, 0, 0), PAT(16)},
-    {"808 DIRT", {3, 0, 0, 0, 74, 14, 127, 32}, {0, 106, 0, 58}, 26, 1, FX(44, 0, 0, 0), PAT(16)},
-    {"808 SHORT", {3, 0, 0, 0, 58, 0, 48, 24}, {0, 88, 0, 44}, 34, 1, FX(0, 0, 0, 0), PAT(8)},
-    {"BOOM BASS", {2, 0, 0, 2, 44, 10, 36, 40}, {1, 84, 34, 40}, 26, 1, FX(0, 0, 0, 8), PAT(2)},   /* a round, plucked bass */
+    {"808 BASS", {3, 0, 0, 0, 84, 0, 96, 24}, {0, 108, 0, 62}, 22, 1, FX(0, 0, 0, 0), PAT(16)},
+    {"808 GLIDE", {3, 0, 0, 0, 84, 0, 96, 24}, {0, 114, 24, 66}, 18, 1, FX(0, 0, 0, 0), PAT(16)},
+    {"808 DIRT", {3, 0, 0, 0, 100, 10, 127, 32}, {0, 106, 0, 58}, 20, 1, FX(92, 0, 0, 0), PAT(16)},
+    {"808 SHORT", {3, 0, 0, 0, 78, 0, 84, 24}, {0, 88, 0, 44}, 34, 1, FX(0, 0, 0, 0), PAT(8)},
+    {"BOOM BASS", {2, 0, 0, 3, 60, 12, 64, 40}, {1, 84, 34, 40}, 26, 1, FX(0, 0, 0, 8), PAT(2)},   /* a round, plucked bass */
     {"REESE", {0, 22, 64, 0, 46, 24, 30, 40}, {4, 80, 118, 44}, 6, 1, FX(8, 26, 0, 12), PAT(8)},
     {"DUST PAD", {2, 14, 64, 10, 54, 8, 24, 32}, {62, 92, 108, 88}, 10, 0, FX(6, 64, 14, 60), PAT(5)},
     {"DUST KEYS", {2, 7, 48, 5, 50, 12, 40, 48}, {1, 98, 18, 66}, 22, 0, FX(8, 40, 14, 34), PAT(6)},   /* chords, worn tape */

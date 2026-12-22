@@ -628,7 +628,7 @@ static int black_held(uint32_t p)
  * a note of another pitch on the lane (a low tom 41) becomes the lane's own */
 static void grid_own(step_t *s, uint32_t l)
 {
-    uint32_t k, j = 0;
+    uint32_t k, j = 0, rl = step_rat_lanes(s);
     step_to_grid(s);
     for (k = 0; k < s->n; k++)
         if (drum_lane(s->note[k]) == l)
@@ -638,6 +638,8 @@ static void grid_own(step_t *s, uint32_t l)
     for (k = j; k < 4u; k++)
         s->note[k] = 0;
     s->n = (uint8_t)j;
+    if (rl != 0xFFu)
+        step_rat_set(s, rl);
 }
 
 /* lane l of step i: on 1, off 0, toggled 2 */

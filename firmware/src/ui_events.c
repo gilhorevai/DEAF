@@ -90,9 +90,11 @@ static void ev_sput(step_t *s, uint32_t k, int32_t v)
 {
     if (k == EVK_CHANCE)
         step_set_chance_v(s, (uint32_t)v);
-    else if (k == EVK_RATCH)
+    else if (k == EVK_RATCH) {
+        if (step_rat_lanes(s) != 0xFFu || (s->hit && !s->n))
+            step_rat_set(s, 0xFFu);                 /* (set by hand: every lane of the step) */
         step_set_ratchet(s, (uint32_t)v);
-    else if (k == EVK_VEL)
+    } else if (k == EVK_VEL)
         s->vel = (uint8_t)(v == 96 ? 0 : v);
     else
         step_set_nudge(s, v);
