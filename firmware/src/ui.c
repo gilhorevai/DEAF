@@ -1473,8 +1473,9 @@ static void clean_engine(void) { clean_engine_of(TSEL); }
  * from 0: its n-th preset, the aliases skipped (preset_orig), loaded as from there (the track's own settings kept, one
  * undo for a run of them). DRUM: its n-th KIT, the retired variants skipped (enum_orig); FM6: its presets (F1..F8),
  * then the voice bank's B1..B32 through SLOT as the knob loads them (fm6_poll; the rest of the sound stays), an empty
- * one ignored. A program past the last is ignored, not wrapped: a number is always the same sound */
+ * one ignored, then DEAF's presets (program 40 the 9th). A program past the last is ignored, not wrapped: a number is always the same sound */
 static volatile uint8_t *const mpc_io = ui.mpc;
+#define PC_FM6_BANK 8u                               /* FM6: programs 8..39 stay the bank's, as before DEAF had presets 9.. */
 static void midi_pc_load(track_t *t, uint32_t n)
 {
     uint32_t e = t->eng_req % NENGINES, k;
@@ -1486,12 +1487,16 @@ static void midi_pc_load(track_t *t, uint32_t n)
             t->p[P_E0] = (int16_t)k;
         return;
     }
-    if (n >= preset_shown(e)) {
-        int32_t s = (int32_t)(FM6_OWN + 1u + n - preset_shown(e));
-        if (e == ENGI_FM6 && fm6_bank_slot(s) >= 0 && fm6_slot_ok(s))
+    if (e == ENGI_FM6 && n >= PC_FM6_BANK && n < PC_FM6_BANK + FM6_NBANK) {
+        int32_t s = (int32_t)(FM6_OWN + 1u + n - PC_FM6_BANK);
+        if (fm6_bank_slot(s) >= 0 && fm6_slot_ok(s))
             t->p[P_E7] = (int16_t)s;
         return;
     }
+    if (e == ENGI_FM6 && n >= PC_FM6_BANK)
+        n -= FM6_NBANK;                              /* (DEAF's presets, the 9th on, come after the bank) */
+    if (n >= preset_shown(e))
+        return;
     for (k = 0; preset_orig(ENGINES[e], k) != k || n--; k++)   /* the n-th shown preset */
         ;
     apply_preset_to(t, k);
