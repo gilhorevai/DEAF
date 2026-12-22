@@ -426,6 +426,8 @@ static void ui_leds(void)
     if (ui.layer)                                       /* the layer's button breathes while its map is up */
         led_put(nb, panel.btn[layer_btn()], 1);
     led_put(nl, panel.btn[B_REC], song.rec != 0u && ui.layer != LAYER_REC);   /* (its layer: it breathes) */
+    if (lp_st == LP_WAIT && !ui.layer)                  /* DEAF CHORD LOOP: it breathes until the take starts */
+        led_put(nb, panel.btn[B_REC], 1);
     k = oct_leds();
     led_put(nl, panel.btn[B_OCTDN], (int)(k & 1u));
     led_put(nl, panel.btn[B_OCTUP], (int)((k >> 1) & 1u));
@@ -592,6 +594,60 @@ static uint32_t song_leds(void)
  * starts the transport too (live recording), except on STEP's piano roll (1.2, Discussion #133): there it arms step
  * recording and the transport stays stopped: the keys write the cursor step (seq_entry), PLAY then records live.
  * SEQ + REC explicitly selects cursor entry even while playing (step_rec_toggle). */
+/* DEAF CHORD LOOP (seq.c loop.c): REC on a chord track's HOME starts a loop, REC again closes it (from any page, its track
+ * selected). The pattern from before the take is one undo (SAVE held), and comes back by itself when nothing was played */
+static int loop_undo_ok(void) { return undo.trk == lp_trk + 1u && undo.what == (UNDO_MOT | UNDO_PAT); }
+static int loop_tap(void)                               /* 1: the tap was the loop's */
+{
+    if (lp_st && lp_trk == song.sel) {
+        if (lp_st == LP_WAIT) {
+            lp_req = LPQ_CANCEL;
+        } else {
+            lp_req = LPQ_CLOSE;
+            ui_message("CLOSES ON THE BAR");
+        }
+        return 1;
+    }
+    if (lp_st || !ui.home || TSEL->p[P_CHRD] != CH_CORAL || ((song.rec >> song.sel) & 1u) || seq_counting())
+        return 0;                                       /* (armed on a SEQ page: REC disarms, as anywhere) */
+    step_undo_take(TSEL, 0);
+    lp_trk = song.sel;
+    lp_ev = 0;
+    lp_req = LPQ_START;
+    ui.entry_open = 0;
+    ui_message(song.playing ? "LOOP: ON THE NEXT BAR" : song.g[G_CLOCK] ? "LOOP: WAITS FOR START" : "LOOP: AFTER THE COUNT");
+    return 1;
+}
+static void loop_poll(void)                             /* every pass: what became of it */
+{
+    uint32_t e = lp_ev;
+    char b[8];
+    if (!e)
+        return;
+    lp_ev &= (uint8_t)~e;
+    ui.force = 1;
+    if (e & LPE_START) {
+        motion_clear(&trk[lp_trk]);                     /* (the old pattern's automation and locks went with it) */
+        ui_message("PLAY! [REC] CLOSES IT");
+    }
+    if (e & LPE_DONE) {
+        if (loop_undo_ok())
+            motion_undo_done(&trk[lp_trk]);
+        cursor_fix();
+        b[0] = (char)('0' + lp_bars % 10u);
+        str_cpy(b + 1, lp_bars == 1u ? " BAR" : " BARS", sizeof b - 1u);
+        ui_say("LOOP ", b);
+        str_cpy(ui.msg2, "[SAVE] HOLD TO UNDO", sizeof ui.msg2);
+    }
+    if (e & LPE_EMPTY) {
+        if (loop_undo_ok())
+            undo_swap();
+        ui_message("NOTHING PLAYED");
+    }
+    if (e & LPE_CANCEL)
+        ui_message("LOOP CANCELLED");
+}
+
 static int rec_tap(void)                                /* 1: the arming changed */
 {
     uint8_t bit = (uint8_t)(1u << song.sel);
@@ -600,6 +656,8 @@ static int rec_tap(void)                                /* 1: the arming changed
         ui_message("STOP TO RECORD");
         return 0;
     }
+    if (loop_tap())                                     /* DEAF: the chord loop (said so; no double tap) */
+        return 0;
     if (!ui.home && cur_page()->graph == GR_SONG && !(song.rec & bit)) {
         ui_message("[SEQ] TO RECORD");
         return 0;
@@ -1647,6 +1705,7 @@ static void ui_input(void)
         ui.pg_down &= (uint16_t)~(1u << panel.btn[B_ARP]);   /* DEAF REPEAT (it repeated: its release does nothing else) */
     if (rpt_mom && !((fm1_in.buttons >> panel.btn[B_ARP]) & 1u))
         rpt_mom = 0;                                    /* ARP let go */
+    loop_poll();                                        /* DEAF CHORD LOOP: started, closed, .. */
     follow_poll();                                      /* (1.6, #242: SEQ's roll follows the play position) */
     if (scr_input(pressed, notes))                      /* MENU > SCREEN OFF: dark, or the wake gesture: swallowed */
         return;                                         /* (before the buttons' timers: no tap or hold after it) */
@@ -1765,6 +1824,8 @@ static void ui_input(void)
     }
     if (save == BT_HOLD && chain_busy())
         ui_message("STOP TO UNDO");
+    else if (save == BT_HOLD && lp_st)                       /* DEAF: not inside a loop's take */
+        ui_message("CLOSE THE LOOP FIRST");
     else if (save == BT_HOLD)                                /* SAVE held: undo the last sound load */
         undo_swap();
     else if (save == BT_TAP && !ui.confirm)             /* SAVE acts on release (a hold is the undo) */

@@ -175,7 +175,13 @@ nothing saved to restore, track 1 gets DUSTY EP and track 2 the 808 BASS. A CORA
 sound's VOICE is. The knobs here and in the chord editor save the settings once they are left alone; KEY and SCALE belong to
 the project.
 
-@@LOOP@@
+## Chord loop (`firmware/src/loop.c`)
+
+On a chord track's HOME, press REC and play: stopped, it counts one bar in first; playing, it starts on the next bar. Press REC again and the loop closes on the nearest bar and plays on, up to 4 bars on 1/16 steps or 8 on 1/8. PLAY (stop) closes it too. A new loop replaces the track's pattern; hold SAVE to get the old one back.
+
+REC before a bar line records on up to it; just after one, what came since is dropped and the loop goes on as if it had wrapped there.
+REC while it waits cancels it. A chord played just before the start goes into step 1. A song playing refuses it. Overdubbing stays on the
+SEQ pages. `tests/loop_test.c` runs it on the real sequencer and UI code.
 
 The scene behind the CORAL HOME is CoralFlower's own flower (firmware/src/dflora/, from CoralFlower's firmware/src/flora/,
 GPL-3.0-only; its plant anatomy follows PlantStudio by Paul D. Fernhout and Cynthia F. Kurtz, as CoralFlower's

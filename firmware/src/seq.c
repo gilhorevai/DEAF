@@ -386,6 +386,12 @@ static uint8_t cin_flush;                       /* the count-in ended in this bl
 static uint8_t cin_mark[NTRK];                  /* DEAF: what is kept is a CORAL chord: its mark (rec_chord), 0 single notes */
 static uint8_t cin_note[NTRK][4], cin_vel[NTRK][4], cin_n[NTRK], cin_up[NTRK];   /* kept notes; cin_up bit k: let go */
 static int seq_counting(void) { return cin_left != 0u; }
+static volatile uint8_t lp_st;                  /* DEAF CHORD LOOP (loop.c): off, waiting for its bar, recording */
+static int loop_early(uint32_t ti);             /* .. a chord now is just early for its first step */
+static int loop_past(const track_t *t);         /* .. or past its end, over a first step that has one */
+static void loop_go(void);
+static void loop_stop(void);
+static void loop_ask(void);
 static uint32_t click_beat_len(void) { return 4u * div_samples(2); }   /* DIV 2: 1/16 */
 static int click_wanted(void)                  /* CLICK REC: while a track is armed (not in a song: no recording) */
 {
@@ -678,7 +684,7 @@ static __attribute__((noinline)) void rec_chord(track_t *t, const uint8_t *nt, u
 static __attribute__((noinline)) void cin_keep(track_t *t, uint32_t note, uint32_t vel)
 {
     uint32_t i = trk_index(t), k;
-    if (cin_left != 1u || cin_pos < click_beat_len() / 2u || !(((song.rec & ~step_record_mask) >> i) & 1u) || t->p[P_AMODE])
+    if (t->p[P_AMODE] || (!loop_early(i) && (cin_left != 1u || cin_pos < click_beat_len() / 2u || !(((song.rec & ~step_record_mask) >> i) & 1u))))
         return;
     for (k = 0; k < cin_n[i] && cin_note[i][k] != note; k++)
         ;
@@ -696,9 +702,9 @@ static uint8_t in_norec;                           /* DEAF: a note of a CORAL ch
 static void input_on(track_t *t, uint32_t note, uint32_t vel)
 {
     last_note = (uint8_t)note;
-    if (cin_left && !in_norec)
+    if ((cin_left || loop_early(trk_index(t))) && !in_norec)
         cin_keep(t, note, vel);
-    if (rec_on(t) && !t->p[P_AMODE] && !in_norec)               /* (ARP on: arp_tick records its notes) */
+    if (rec_on(t) && !t->p[P_AMODE] && !in_norec && !loop_past(t))               /* (ARP on: arp_tick records its notes) */
         rec_note(t, note, vel);
     if (t->p[P_AMODE])
         arp_add(t, note);
@@ -712,7 +718,7 @@ static void input_off(track_t *t, uint32_t note)
 {
     if (midi_note_held(t, note))
         return;
-    if (cin_left) {                                 /* a kept note let go before step 1: recorded, then let go */
+    if (cin_left || loop_early(trk_index(t))) {     /* a kept note let go before step 1: recorded, then let go */
         uint32_t i = trk_index(t), k;
         for (k = 0; k < cin_n[i]; k++)
             if (cin_note[i][k] == note)
@@ -1033,12 +1039,12 @@ static __attribute__((noinline)) void coral_rec(track_t *t, uint32_t ti, const d
 {
     uint8_t nt[4], mark;
     uint32_t n = coral_enc(o, nt, &mark), i;
-    if (cin_left) {
+    if (cin_left || loop_early(ti)) {
         cin_n[ti] = cin_up[ti] = 0;
         for (i = 0; i < n; i++)
             cin_keep(t, nt[i], vel);
         cin_mark[ti] = mark;
-    } else if (rec_on(t))
+    } else if (rec_on(t) && !loop_past(t))
         rec_chord(t, nt, n, mark, vel);
 }
 
@@ -1322,6 +1328,8 @@ static __attribute__((noinline)) void kt_block(void)
 static void seq_start(void)
 {
     uint32_t i;
+    if (lp_st == 2u)
+        loop_stop();                               /* DEAF CHORD LOOP: started over */
     midi_grid_reset();
     motion_begin();
     chain_start();
@@ -1341,6 +1349,7 @@ static void seq_start(void)
     beat_pos = 0; beat_n = 0;                      /* the ARP LED's beat from the top too */
     clk_pos = CLK_START;                           /* the metronome's first beat with step 0 */
     song.playing = 1;
+    loop_go();                                     /* DEAF CHORD LOOP: a take that waited for this */
     slicer_start();                                /* slicer.c: its step 0 with the sequencer's */
     perf_start();                                  /* perform.c: its 1/16 grid too */
 }
@@ -1363,6 +1372,8 @@ static void seq_release(track_t *t)
 static void seq_stop(void)
 {
     uint32_t i;
+    if (lp_st)
+        loop_stop();                               /* DEAF CHORD LOOP: as far as it got */
     song.playing = 0;
     cin_left = 0;                                  /* (a count-in: cancelled, nothing recorded) */
     cin_flush = 0;
@@ -1702,12 +1713,17 @@ static __attribute__((noinline)) void seq_nd_start(track_t *t, uint32_t period, 
     }
 }
 
+static void cin_begin(void);
+#include "loop.c"                                   /* DEAF CHORD LOOP */
+
 /* step seq_idx starts (seq_tick; top: PLAY's or a SONG section's first): a loop's first counts it (seq_cond_miss), a
  * recorded note held ties into it (not inlined: once a step, off the audio ISR's loop) */
 static __attribute__((noinline)) void seq_enter(track_t *t, uint32_t top, uint32_t len)
 {
     if (!t->seq_idx)
         t->cond_loop = (uint8_t)(top || t->cond_loop + 1u >= COND_LOOPS ? 0u : t->cond_loop + 1u);
+    if (lp_st == LP_REC && !t->seq_idx && t == &trk[lp_trk])
+        loop_enter(t);                             /* DEAF CHORD LOOP: its first step, or it wraps */
     rec_hold(t, t->seq_idx, len);
 }
 
@@ -1892,6 +1908,8 @@ static void events_block(uint32_t n)
         }
         transport_req = 0;
     }
+    if (lp_req)
+        loop_ask();                                   /* DEAF CHORD LOOP: REC on HOME */
     if (midi_route != (uint8_t)song.g[G_ROUTE]) {     /* ROUT changed: a block lets go of the other channels */
         midi_route = (uint8_t)song.g[G_ROUTE];
         if (midi_route != ROUTE_SEL)
@@ -1969,6 +1987,8 @@ static void events_block(uint32_t n)
     if (aud_req)
         seq_audition();                               /* (STEP PREVIEW: a step sounds, stopped) */
     chain_tick(clock_mode && chain.running ? midi_seq_preview(&trk[chain.clk], seq_n) : seq_n);
+    if (lp_st == LP_WAIT && song.playing)
+        loop_bar_wait(seq_n);
     for (i = 0; i < NTRK; i++)
         seq_tick(&trk[i], seq_n);
     if (cin_flush)

@@ -7,7 +7,7 @@
 ## What you get
 
 - **CORAL chord mode (the home screen).** Same chord engine as CoralFlower. The top keys pick the chord type (M7, M9, s2, s4, m6, m7, m9, M, m and a HOLD button); the bottom keys are the 16 roots in your key. HOLD lights up while pressed. Strum, bass-under-chord, quantize, key, scale and glide are on the four cards. SEL opens the chord editor (type, add, inversion, bass). SELECT picks the bass sound, PRESETS the chord sound, ALGORITHM the chord algorithm.
-@@LOOP@@
+- **Chord loop from HOME.** On a chord track's HOME, press REC and play: stopped, it counts one bar in first; playing, it starts on the next bar. Press REC again and the loop closes on the nearest bar and plays on, up to 4 bars on 1/16 steps or 8 on 1/8. PLAY (stop) closes it too. A new loop replaces the track's pattern; hold SAVE to get the old one back.
 - **Chord voicings.** MENU > CHORD > VOICING: FULL plays every note of the chord, SHELL only the root, third and seventh of a seventh or larger chord.
 - **Everything from Felucca**: all synth engines and presets, the sequencer, FX, projects, USB audio and MIDI.
 - **Hip-hop DRUM kits and patterns** built in.

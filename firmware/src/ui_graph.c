@@ -2333,6 +2333,21 @@ static void graph_coral_home(const track_t *t)
         b[i] = 0;
     }
     coral_halo(228 - text_w(&AF_S, b), 6 + AF_M.asc - AF_S.asc, &AF_S, b, T_TEXT);
+    if (lp_st && lp_trk == ti) {                                /* the chord loop's take (loop.c) */
+        uint32_t sp = loop_bar(t), len = t->p[P_SLEN] > 0 ? (uint32_t)t->p[P_SLEN] : 1u, at = t->seq_idx % len;
+        if (lp_st == LP_REC && sp) {
+            str_cpy(b, "LOOP REC   BAR 1 OF 1", sizeof b);
+            b[15] = (char)('1' + at / sp);
+            b[20] = (char)('0' + len / sp);
+            cv_rrect(170, 32, 58, 4, 2, T_RAISE, T_SURF);       /* how full it is */
+            cv_rrect(170, 32, 4 + (int32_t)((at + 1u) * 54u / len), 4, 2, T_ACCENT, T_RAISE);
+        } else {
+            str_cpy(b, cin_left ? "LOOP: COUNT-IN  1" : song.playing ? "LOOP: NEXT BAR" : "LOOP: WAITS FOR START", sizeof b);
+            if (cin_left)
+                b[16] = (char)('1' + click_beat_now());
+        }
+        coral_halo(12, 26, &AF_S, b, T_ACCENT);
+    } else
     coral_halo(12, 26, &AF_S, coral_ed_f ? "SEL: EDIT THE BUTTON PICKED (PRESS ONE)" : ALG[coral_algo_i()], coral_ed_f ? T_ACCENT : T_MID);
     nb = cfg.algo == DEAF_ALG_TOP || cfg.algo == DEAF_ALG_TOP_LOCK ? DEAF_TOP_NBTN : DEAF_SIDE_NBTN;
     for (i = 0; i < nb; i++) {                                  /* the chord buttons */
