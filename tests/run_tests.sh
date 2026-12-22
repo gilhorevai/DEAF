@@ -304,6 +304,8 @@ if [ -f build/gen/felucca_tables.h ]; then
     run "CHRD CORAL recorded: whole chords in a step, the bass the keys had, STEP REC, VOICING, first-start sounds" "$OUT/coral_rec_test"
     $CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/repeat_test" tests/repeat_test.c -lm
     run "REPEAT: a held drum key in time (rates, swing, late and early presses), ARP held or tapped, recording, projects" "$OUT/repeat_test"
+    $CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/loop_test" tests/loop_test.c -lm
+    run "CHORD LOOP: REC on HOME records a loop, closes on the bar" "$OUT/loop_test"
     $CC -O2 -w -Ibuild/gen -Ifirmware/src -o "$OUT/speaker_test" tests/speaker_test.c -lm
     run "SPEAKER EQ: FLAT / LOWCUT / BASS+ responses, BASS+ harmonics of the bass, the sub cut, no offset after, headroom on a full-scale kick (#180)" "$OUT/speaker_test"
     run "DSP render (ANALOG preset 0)" "$OUT/hostsim" 0 0 1 "$OUT/render.wav"
