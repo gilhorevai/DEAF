@@ -101,7 +101,7 @@ static int settings_import(persist_t *p, int n)
         uint8_t *f = p->favorites.factory[13];
         chord_strum_c = f[30] < 6u ? f[30] : 0u;
         chord_bassoct_c = f[31] < 7u ? f[31] : 0u;
-        chord_cfg_c = (uint8_t)((f[29] & 0x33u) | (f[29] >> 2 & 3u) % 3u << 2);   /* CORAL HOME: algorithm, quantize; bit 4: BUNKER applied */
+        chord_cfg_c = (uint8_t)((f[29] & 0x73u) | (f[29] >> 2 & 3u) % 3u << 2);   /* CORAL HOME: algorithm, quantize; bit 4: BUNKER applied, 5: first start, 6: VOICING */
 
         {   uint32_t i;                              /* the edited chord forms: Top in [13][4..25], Side in [12][4..17], 16 bits each */
             for (i = 0; i < 18u; i++) {

@@ -1423,6 +1423,26 @@ static void autosave_poll(void)
 #endif
 }
 
+/* DEAF, a fresh device: track 1 plays chords, so a sound that suits them and plays them all (the power-on ACID is a mono
+ * bass), and the 808 on track 2, which the chords' bass uses. Found by name: the lists may grow */
+static void deaf_sound_named(track_t *t, uint32_t ei, const char *name)
+{
+    const engine_t *e = ENGINES[ei];
+    uint32_t i;
+    for (i = 0; i < e->npresets; i++)
+        if (str_eq(e->presets[i].name, name)) {
+            set_engine_of(t, ei);
+            apply_preset_to(t, i);
+            return;
+        }
+}
+static void deaf_first_sounds(void)
+{
+    deaf_sound_named(&trk[0], ENGI_FM6, "DUSTY EP");
+    deaf_sound_named(&trk[1], 0, "808 BASS");
+    undo.trk = undo.what = 0;                          /* (nothing of the user's to take back) */
+}
+
 /* power-on, after the defaults (main.c): the autosave becomes the music when `allowed` (no crash, hang or failed boot
  * before) and RESTORE LAST is ON; an autosave that does not load (none, torn, damaged, another format) is ignored.
  * The music now (restored or not) is what is saved: nothing is written until it changes. 1 = restored */
@@ -1448,6 +1468,8 @@ static int autosave_boot(int allowed)
     if (!(chord_cfg_c & 0x20u)) {                  /* DEAF, the first start: track 1 plays CoralFlower's chords (CHRD CORAL, with the bass),
                                                     * so HOME is CoralFlower's play screen; once, MENU / the CHORD page can change it */
         chord_cfg_c |= 0x20u;
+        if (!rc)
+            deaf_first_sounds();
         trk[0].p[P_CHRD] = CH_CORAL;
         trk[0].p[P_VOIC] = VC_BASS;
 #if FELUCCA_FLASH

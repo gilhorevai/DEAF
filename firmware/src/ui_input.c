@@ -1265,12 +1265,57 @@ static void step_toggle(const track_t *t, step_t *st, const uint8_t *ch, uint32_
  * POLY its chord, MONO the chord's root. MENU > CONTROL > CHORD ENTRY ADD (1.2, #155): each key adds its notes to
  * the cursor step or takes them out (step_toggle), one after another with one hand, and letting go moves nothing: the
  * cursor moves by KNOB 1 (STEP) or PRESETS only, as it always could (EDIT still clears the step and moves on) */
+/* .. on a track of DEAF chords (CHRD CORAL): the chord the keys play goes in whole, as live recording keeps it (seq.c
+ * coral_enc); its chord buttons write nothing themselves. The audio side works the chord out: the step takes it as soon
+ * as it sounds, and again when it changes while the keys stay down */
+static int seq_entry_coral(track_t *t)
+{
+    uint32_t ti = trk_index(t) % NTRK, i, held = 0, f;
+    static uint32_t seen;                              /* the chord's serial written last */
+    int ix;
+    if (t->p[P_CHRD] != CH_CORAL || drum_track(t) || (ui_prefs2 & (PREF_CHORD_ADD >> 16)))
+        return 0;
+    for (i = 0; i < 27u; i++)
+        held |= ((fm1_in.notes & ~kb_layer) >> i & 1u) && deaf_key_role(coral[ti].cfg.algo, (int)i, &ix) == DEAF_ROLE_ROOT;
+    if (held && !ui.entry_open) {
+        ui.entry_open = 1;
+        seen = coral[ti].out.serial - 1u;
+        follow_hold();
+        step_undo_take(t, 0);
+    }
+    if (ui.entry_open && held && coral_n[ti] && coral[ti].out.serial != seen) {
+        step_t next;
+        deaf_chord_out_t o;
+        uint8_t nt[4], mark;
+        f = motion_guard();                            /* (the audio side holds still: the chord and the step, whole) */
+        next = t->step[ui.cursor];
+        o = coral[ti].out;
+        seen = o.serial;
+        o.n = coral_n[ti] < DEAF_MAX_NOTES ? coral_n[ti] : DEAF_MAX_NOTES;
+        memcpy(o.note, coral_on[ti], o.n);             /* (as VOICING has it) */
+        next.n = (uint8_t)coral_enc(&o, nt, &mark);
+        memcpy(next.note, nt, 4u);
+        if (next.n < 4u)
+            next.note[3] = mark;
+        next.time = ST_NOTE;
+        t->step[ui.cursor] = next;
+        last_note = o.note[0];
+        motion_unguard(f);
+        motion_undo_done(t);
+        ui.force = 1;
+    }
+    if (ui.entry_open && !(fm1_in.notes & ~kb_layer))
+        cursor_set(ui.cursor + 1);
+    return 1;
+}
 static void seq_entry(uint32_t pressed)
 {
     track_t *t = TSEL;
     uint32_t cursor = ui.cursor, f;
     step_t next = t->step[cursor], *st = &next;     /* prepare off-line, publish one coherent step */
     uint32_t k, add = (ui_prefs2 & (PREF_CHORD_ADD >> 16)) != 0u, done = 0;
+    if (seq_entry_coral(t))
+        return;
     for (k = 0; k < 27u; k++) {
         uint8_t ch[CHORD_MAX];
         int32_t r;
@@ -1851,7 +1896,7 @@ static void ui_input(void)
     if (!lay && (s = panel_enc(EN_ALGO)) != 0 && coral_home()) {   /* DEAF: CoralFlower's ALGORITHM: the chord algorithm */
         uint32_t a = (uint32_t)clamp((int32_t)coral_algo_i() + (s > 0 ? 1 : -1), 0, 3);
         chord_cfg_c = (uint8_t)((chord_cfg_c & ~3u) | a);
-        settings_save();
+        settings_later();
         ui.force = 1;
     } else if (!lay && s != 0)                     /* ALGORITHM: the selected track, on every page */
         track_select((uint32_t)clamp((int32_t)song.sel + (s > 0 ? 1 : -1), 0, NTRK - 1));
@@ -1924,20 +1969,19 @@ static void ui_input(void)
                 f.bass = (uint8_t)clamp((int32_t)f.bass + dd, 0, 3);
             }
             coral_form_put(bi, &f);
-            settings_save();
+            settings_later();
             ui.force = 1;
         } else if (coral_home()) {                      /* DEAF: QUANTIZE (own), KEY SCALE GLIDE (the track's) */
             if (k == 0u) {
                 uint32_t q = coral_qnt_ui();
                 q = (uint32_t)clamp((int32_t)q + (s > 0 ? 1 : -1), 0, 2);
                 chord_cfg_c = (uint8_t)((chord_cfg_c & ~0x0Cu) | (q == 1u ? 0u : q == 2u ? 1u : 2u) << 2);
-                settings_save();
+                settings_later();
             } else {
                 static const uint8_t ID[4] = {0, P_ROOT, P_SCALE, P_GLIDE};
                 int16_t *vp = &TSEL->p[ID[k]];
                 const param_desc_t *d = &TP[ID[k]];
                 *vp = (int16_t)param_turn(d, *vp ? *vp : (ID[k] == P_SCALE ? 1 : 0), accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
-                if (ID[k] != P_GLIDE) settings_save();
             }
         } else if (ui.home) {
             int16_t *vp;

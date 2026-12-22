@@ -25,13 +25,23 @@ static uint8_t eng_mem_owner[NPART];       /* engine index + 1 whose state is in
 #define ENG_MEM(p) ((void *)eng_mem[p].b)  /* part p's region (p < NPART) */
 #define ENG_MEM_FITS(name, size) _Static_assert((size) <= ENG_MEM_PART, name " state over ENG_MEM_PART")
 
+/* (DEAF: ANALOG and WHEEL with their own preset lists, deaf_sounds.c: the upstream tables stay under other names, unused) */
+#define ENG_ANALOG ENG_ANALOG_FE __attribute__((unused))
+#define ANALOG_PRESETS ANALOG_PRESETS_FE
 #include "../engines/src/eng_analog.c"   /* Felucca-Engines (MIT): ANALOG LOFI TRIO WHEEL NOISE */
+#undef ENG_ANALOG
+#undef ANALOG_PRESETS
 #include "../engines/src/eng_phase.c"   /* Felucca-Engines (MIT): PHASE */
 #include "../engines/src/eng_lofi.c"
 #include "eng_sample.c"
 #include "eng_formant.c"
 #include "../engines/src/eng_trio.c"
+#define ENG_WHEEL ENG_WHEEL_FE __attribute__((unused))
+#define WHEEL_PRESETS WHEEL_PRESETS_FE
 #include "../engines/src/eng_wheel.c"
+#undef ENG_WHEEL
+#undef WHEEL_PRESETS
+#include "deaf_sounds.c"        /* DEAF: ANALOG's and WHEEL's presets, the 808s among them */
 #include "eng_grain.c"
 #include "eng_phys.c"           /* PHYS: DaisySP physical models (phys_dsp.c, MIT) */
 #include "eng_drum.c"           /* DRUM: the 8-lane kit (drum_voice.c) */

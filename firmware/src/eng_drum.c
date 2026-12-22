@@ -325,6 +325,11 @@ static const preset_t DRUM_PRESETS[] = {
     /* DEAF hip-hop: the 80 kit, tuned down, long kick, snappy snare, a little drive; suggests the BOOMBAP pattern */
     {"BOOMBAP KIT", {DK_80, 52, 72, 84, 80, 112, 1, 24}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 20), PAT(14)},
     {"TRAP KIT", {DK_80, 60, 56, 52, 90, 110, 1, 40}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 12), PAT(15)},
+    {"808 KIT", {DK_80, 60, 60, 88, 60, 112, 1, 10}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 10), PAT(15)},
+    {"DUST KIT", {DK_66, 48, 40, 60, 58, 104, 0, 52}, {0, 100, 127, 100}, 0, 0, FX(10, 0, 0, 14), PAT(14)},
+    {"DRILL KIT", {DK_TIGHT, 58, 72, 46, 96, 112, 1, 34}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 16), PAT(15)},
+    {"PHONK KIT", {DK_80, 56, 80, 70, 84, 118, 0, 104}, {0, 100, 127, 100}, 0, 0, FX(24, 0, 0, 12), PAT(15)},
+    {"SOUL KIT", {DK_DEEP, 58, 52, 58, 70, 108, 1, 18}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 24), PAT(14)},
 };
 
 static const engine_t ENG_DRUM = {
