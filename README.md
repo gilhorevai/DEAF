@@ -7,8 +7,12 @@
 ## What you get
 
 - **CORAL chord mode (the home screen).** Same chord engine as CoralFlower. The top keys pick the chord type (M7, M9, s2, s4, m6, m7, m9, M, m and a HOLD button); the bottom keys are the 16 roots in your key. HOLD lights up while pressed. Strum, bass-under-chord, quantize, key, scale and glide are on the four cards. SEL opens the chord editor (type, add, inversion, bass). SELECT picks the bass sound, PRESETS the chord sound, ALGORITHM the chord algorithm.
+@@LOOP@@
+- **Chord voicings.** MENU > CHORD > VOICING: FULL plays every note of the chord, SHELL only the root, third and seventh of a seventh or larger chord.
 - **Everything from Felucca**: all synth engines and presets, the sequencer, FX, projects, USB audio and MIDI.
 - **Hip-hop DRUM kits and patterns** built in.
+- **808s and hip-hop sounds.** 27 more, after the factory ones in each engine's list. ANALOG: 808 BASS, 808 GLIDE, 808 DIRT, 808 SHORT, BOOM BASS, REESE, DUST PAD, DUST KEYS, SOUL STR, SOUL BRASS, WEST LEAD, TRAP PLUCK. FM6: DUSTY EP, NEO EP, TRAP BELL, DARK BELL, HORN STAB, WARM PAD, SOFT MALLET, SOUL GTR. WHEEL: SOUL ORGAN, DARK ORGAN. DRUM: 808 KIT, DUST KIT, DRILL KIT, PHONK KIT, SOUL KIT. A new device starts with DUSTY EP on the chord track and 808 BASS under it.
+- **Drum REPEAT.** On a DRUM track, hold ARP and a drum key and the drum plays again and again in time; or tap ARP to keep it on (tap again: off). Any of KNOB 1-4 picks the rate while it repeats, 1/4 to 1/64 with triplets. Recorded, a rate finer than the step (1/32 on 1/16 steps) becomes a ratchet of that drum alone; a triplet that does not fit the steps lands on the nearest one. ARP held alone opens the ARP page.
 - **BUNKER look**: a retro war-game style interface; zombies shamble to the beat and drop as chords play. The RANGE view (MENU > DISPLAY > HOME) is the full zombie lane.
 - Panel labels match the printed FM-1 (SEL, not SCL).
 

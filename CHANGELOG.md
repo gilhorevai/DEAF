@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+New:
+
+- @@LOOP@@
+- Drum REPEAT: on a DRUM track, hold ARP with a drum key, or tap ARP to keep it on, and the held drums repeat in time. A knob turned meanwhile picks the rate: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32, 1/32T or 1/64. Straight rates follow the swing. Recording keeps them: a rate finer than the track's step becomes a ratchet for that drum only, the other drums of the step stay single; triplets that do not fit the steps go to the nearest one. Holding ARP alone opens the ARP page, as a tap did. The on/off and the rate are not saved. A project that holds such a ratchet opens in older DEAF versions, where the whole step repeats.
+- 27 sounds for hip-hop, added after the factory ones so saved projects keep theirs:
+  - ANALOG: 808 BASS, 808 GLIDE, 808 DIRT, 808 SHORT, BOOM BASS, REESE, DUST PAD, DUST KEYS, SOUL STR, SOUL BRASS, WEST LEAD, TRAP PLUCK.
+  - FM6: DUSTY EP, NEO EP, TRAP BELL, DARK BELL, HORN STAB, WARM PAD, SOFT MALLET, SOUL GTR.
+  - WHEEL: SOUL ORGAN, DARK ORGAN.
+  - DRUM: 808 KIT, DUST KIT, DRILL KIT, PHONK KIT, SOUL KIT.
+- MENU > CHORD > VOICING: FULL or SHELL (root, third and seventh of a seventh or larger chord). Saved with the settings.
+
+Fixed:
+
+- A new device played only one note of a chord, because its first sound was a one-voice bass. It now starts with DUSTY EP on the chord track and 808 BASS on the bass track, and CORAL chords sound whole on a mono sound too.
+- Chords of five or six notes lost the wrong notes when recorded. A step holds four: the root and the bass note's degree now always stay.
+- The bass of a recorded chord followed its lowest note. It now plays the note the keys played, also with inversions.
+- The bass of some recorded chords played an octave off.
+- Turning the knobs of the chord screens no longer writes to flash at every click; the settings are saved once you stop.
+
 ## v1.0-beta2
 
 The package identity is now `FM-1_4710`, unique on The Firmware Hub (the first beta used `FM-1_966`, which another firmware already had). Nothing else changed. Update by installing `deaf-1.0-beta2.fwsc` the same way as before.
