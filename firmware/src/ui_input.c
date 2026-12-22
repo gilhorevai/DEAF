@@ -1643,10 +1643,10 @@ static void ui_input(void)
     if (!ui.menu)
         usb_serial_apply();                             /* (MENU > USB SERIAL: when the menu has closed) */
     settings_later_poll();                              /* (#197: LIST / FAV written once the view is left or idle) */
-    if (rpt_mom && !((fm1_in.buttons >> panel.btn[B_ARP]) & 1u))
-        rpt_mom = 0;                                    /* DEAF REPEAT: ARP let go */
     if (rpt_mom && (notes || rpt_held))
-        ui.pg_down &= (uint16_t)~(1u << panel.btn[B_ARP]);   /* (it repeated: its release does nothing else) */
+        ui.pg_down &= (uint16_t)~(1u << panel.btn[B_ARP]);   /* DEAF REPEAT (it repeated: its release does nothing else) */
+    if (rpt_mom && !((fm1_in.buttons >> panel.btn[B_ARP]) & 1u))
+        rpt_mom = 0;                                    /* ARP let go */
     follow_poll();                                      /* (1.6, #242: SEQ's roll follows the play position) */
     if (scr_input(pressed, notes))                      /* MENU > SCREEN OFF: dark, or the wake gesture: swallowed */
         return;                                         /* (before the buttons' timers: no tap or hold after it) */
