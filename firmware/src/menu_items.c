@@ -21,7 +21,7 @@ enum { MI_COLOR, MI_STYLE, MI_LARGE, MI_ANIM, MI_LEDS, MI_SCROFF, MI_SCOPE, MI_H
 #if FELUCCA_CPU2
        MI_CPU2,                                        /* (not in a FELUCCA_CPU2=0 build: core.h) */
 #endif
-       MI_CLRALL, MI_PANEL, MI_INFO, MI_ABOUT, MI_COUNT };
+       MI_CLRALL, MI_PANEL, MI_INFO, MI_ABOUT, MI_FEEL0, MI_FEEL1, MI_FEEL2, MI_FEEL3, MI_COUNT };
                                                        /* (1.1: the metronome's rows in AUDIO; 1.2: RESTORE LAST in
                                                         * SYSTEM, SCALE LEDS STEP PREVIEW CHORD ENTRY in CONTROL, SCOPE in
                                                         * DISPLAY, TUNE in AUDIO, MIDI IN in MIDI, INFO in SYSTEM;
@@ -37,6 +37,7 @@ enum { MI_COLOR, MI_STYLE, MI_LARGE, MI_ANIM, MI_LEDS, MI_SCROFF, MI_SCOPE, MI_H
 static int menu_valued(uint32_t row) { return row < MI_VALUES && row != MI_LCLEAR; }   /* (a row with a value) */
 #define MI_PROJECT(row) ((row) == MI_TUNE || ((row) >= MI_MIDIIN && (row) <= MI_TCH4))   /* the project's values (song.g,
                                                                                          * song.mch), not settings */
+#define MI_FEELS 4u                                    /* DEAF: the FEEL rows MI_FEEL0 .. +3: OCT+ asks, then feel_apply */
 #define MI_TCH(row) ((row) >= MI_TCH1 && (row) <= MI_TCH4)   /* 1.5.5 (#202): T1..T4 CHANNEL, MIDI IN TRACK's */
 static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM", "LEDS", "SCREEN OFF", "SCOPE", "HOME", "HOLD", "KNOB ACCEL",
                                               "FX LATCH", "BPM LOCK", "SCALE LEDS", "STEP PREVIEW", "CHORD ENTRY", "SELECT",
@@ -47,16 +48,16 @@ static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM",
                                               "2ND CORE",
 #endif
                                               "CLEAR ALL", "CALIBRATION", "INFO",
-                                              "ABOUT"};
+                                              "ABOUT", "BOOM BAP", "LO-FI", "TRAP", "DRILL"};
 /* 1.0.5: the MENU's tabs (ui_menu.c: ALGORITHM steps between them, PRESETS among one tab's rows; the editor gets a
  * row's tab after its MENU_DESC reply). A tab's rows follow each other in MI order (tests/ui_test.c checks it); at
  * most MTAB_ROWS each (the page does not scroll: ui_menu.c fits them; 1.2: 7, the rows of such a tab 21 px; 1.3: 8,
  * 18 px). A new row
  * joins a tab here. Tabs are in the order the device shows them; a tab's index is what the editor is told, not an id
  * (1.2: MIDI came in before SYSTEM, SYSTEM's index 3 -> 4) */
-enum { MTAB_DISPLAY, MTAB_CONTROL, MTAB_AUDIO, MTAB_MIDI, MTAB_SYSTEM, MTAB_CHORD, MTAB_COUNT };   /* (DEAF: CHORD, last: the editor's tab indexes stay) */
+enum { MTAB_DISPLAY, MTAB_CONTROL, MTAB_AUDIO, MTAB_MIDI, MTAB_SYSTEM, MTAB_CHORD, MTAB_FEEL, MTAB_COUNT };   /* (DEAF: CHORD, last: the editor's tab indexes stay) */
 #define MTAB_ROWS 8u
-static const char *const MTAB_NAME[MTAB_COUNT] = {"DISPLAY", "CONTROL", "AUDIO", "MIDI", "SYSTEM", "CHORD"};
+static const char *const MTAB_NAME[MTAB_COUNT] = {"DISPLAY", "CONTROL", "AUDIO", "MIDI", "SYSTEM", "CHORD", "FEEL"};
 static const uint8_t MI_TAB[MI_COUNT] = {
     MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY,   /* COLOR STYLE LARGE ANIM LEDS */
     MTAB_DISPLAY,                                                           /* SCREEN OFF (1.1.5) */
@@ -82,6 +83,7 @@ static const uint8_t MI_TAB[MI_COUNT] = {
 #endif
     MTAB_SYSTEM,                                                            /* CLEAR ALL (1.8, #266) */
     MTAB_SYSTEM, MTAB_SYSTEM, MTAB_SYSTEM,                                  /* CALIBRATION, INFO (1.2), ABOUT */
+    MTAB_FEEL, MTAB_FEEL, MTAB_FEEL, MTAB_FEEL,                             /* BOOM BAP, LO-FI, TRAP, DRILL (DEAF: one move sets a style) */
 };
 /* TUNE: the project's tuning in cents (G_TUNE, -50..+50); as a row its values 0..TUNE_N - 1 (value - TUNE_MIN). The
  * editor gets it as a number (EDM_INT: the cents, min..max, its unit) */
@@ -281,6 +283,42 @@ static const char *menu_vname(uint32_t row, uint32_t v)
  * USB SERIAL when the menu has closed (usb_serial_apply). Saved by the caller (menu_close, the editor). TUNE and MIDI IN:
  * the project's values, as their page knobs set them up to 1.1.5 (voice.c reads TUNE, seq.c events_block ROUT's change);
  * kept with the project (PROJECT SAVE, the autosave), not by settings_save */
+/* FEEL (DEAF, MENU > FEEL): a style in one move, the way a hip-hop session starts: the tempo, the swing, PUMP, and a sound
+ * with its pattern on each of the four tracks (T1 drums, T2 bass, T3 keys, T4 lead). Nothing of the project's format
+ * changes: it only sets what the user could set by hand (apply_preset_to, pat_load, song.g). Swing is the MPC's:
+ * SWG 40 is 58 %, 60 is 62 % (50 + SWG * 0.2). The sounds are looked up by name (a name that is gone: the track keeps
+ * its sound), so a preset list that grows does not move them */
+typedef struct { const char *name; uint8_t bpm, swg, pump; uint8_t eng[NTRK]; const char *snd[NTRK]; } feel_t;
+static const feel_t FEELS[MI_FEELS] = {
+    {"BOOM BAP", 90, 40, 0, {ENGI_DRUM, 0, 0, 0}, {"BOOMBAP KIT", "BOOM BASS", "DUST KEYS", "SOUL BRASS"}},
+    {"LO-FI", 78, 60, 3, {ENGI_DRUM, 0, 0, 0}, {"DUST KIT", "BOOM BASS", "DUST KEYS", "DUST PAD"}},
+    {"TRAP", 140, 0, 0, {ENGI_DRUM, 0, 0, 0}, {"TRAP KIT", "808 BASS", "SOFT PAD", "WEST LEAD"}},
+    {"DRILL", 142, 0, 0, {ENGI_DRUM, 0, 0, 0}, {"DRILL KIT", "808 GLIDE", "DUST PAD", "TRAP PLUCK"}},
+};
+static void feel_apply(uint32_t style)
+{
+    const feel_t *f = &FEELS[style % MI_FEELS];
+    uint32_t i, k;
+    for (i = 0; i < NTRK; i++) {
+        track_t *t = &trk[i];
+        const engine_t *e = ENGINES[f->eng[i]];
+        for (k = 0; k < e->npresets && !str_eq(e->presets[k].name, f->snd[i]); k++)
+            ;
+        if (k == e->npresets)
+            continue;
+        if (t->eng_req != f->eng[i])
+            set_engine_of(t, f->eng[i]);
+        apply_preset_to(t, k);
+        if (i < 2u && e->presets[k].pat && e->presets[k].pat <= NPATTERNS)   /* the drums and the bass bring their pattern */
+            pat_load(t, (uint32_t)e->presets[k].pat - 1u);
+    }
+    song.g[G_BPM] = f->bpm;
+    song.g[G_SWING] = f->swg;
+    pump_depth_c = f->pump;
+    sync_reload = 1;
+    ui_message(f->name);
+    ui.force = 1;
+}
 static void menu_put(uint32_t row, uint32_t v)
 {
     const menu_flag_t *f = menu_flag(row);

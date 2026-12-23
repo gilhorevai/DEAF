@@ -1551,6 +1551,11 @@ static void confirm_text(char *a, char *b)
         a[13] = (char)('A' + (k & 3u));
         str_cpy(b, "CHANGES NOT SAVED GO", 24);
         break;
+    case CF_FEEL:                                    /* DEAF: MENU > FEEL */
+        str_cpy(a, FEELS[k % MI_FEELS].name, 24);
+        str_cpy(a + str_len(a), " FEEL?", 8);
+        str_cpy(b, "NEW SOUNDS ON T1..T4", 24);
+        break;
     case CF_CLEAR_ALL:                               /* 1.8 (#266): MENU > SYSTEM */
         str_cpy(a, "CLEAR ALL?", 24);
         str_cpy(b, "SAVED PROJECTS STAY", 24);

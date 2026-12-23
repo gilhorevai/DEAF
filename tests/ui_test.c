@@ -1658,6 +1658,39 @@ static int test_display_preferences(void)
  * same tab and row; the tabs slide with ANIM ON (only their strip drawn again), snap with ANIM OFF */
 static void wdt_ms(void) { fm1_ms++; }
 static void wdt_key(void) { fm1_ms++; if (fm1_ms % 50u == 0u) fm1_in.notes = 1u; }   /* a key pressed after a moment */
+/* DEAF FEEL: MENU > FEEL, OCT+ asks, OCT+ again sets the tempo, the swing, PUMP and a sound with its pattern on T1..T4 */
+static int test_feel(void)
+{
+    int bad = 0, ok;
+    static const char *const NAME[4] = {"BOOM BAP", "LO-FI", "TRAP", "DRILL"};
+    uint32_t i;
+    ui_power_on();
+    hold(B_HOME);
+    ui.menu_sel = MI_FEEL2; ui.menu = 1; ui.force = 1;
+    press(B_OCTUP);
+    ok = ui.confirm == CF_FEEL && ui.confirm_trk == 2u && !ui.menu;
+    press(B_OCTDN);
+    ok &= ui.confirm == CF_NONE && song.g[G_BPM] == 120;
+    bad += check("FEEL: OCT+ on TRAP asks first, OCT- changes nothing", ok);
+    ui.menu_sel = MI_FEEL2; ui.menu = 1;
+    press(B_OCTUP); press(B_OCTUP);
+    ok = ui.confirm == CF_NONE && song.g[G_BPM] == 140 && song.g[G_SWING] == 0 && trk[0].eng_req == ENGI_DRUM &&
+         str_eq(ENG_DRUM.presets[trk[0].preset].name, "TRAP KIT") && str_eq(ENG_ANALOG.presets[trk[1].preset].name, "808 BASS") &&
+         !seq_is_empty(&trk[0]) && !seq_is_empty(&trk[1]);
+    bad += check("FEEL TRAP: 140 BPM, no swing, TRAP KIT with its pattern on T1, 808 BASS on T2", ok);
+    feel_apply(0);
+    ok = song.g[G_BPM] == 90 && song.g[G_SWING] == 40 && str_eq(ENG_DRUM.presets[trk[0].preset].name, "BOOMBAP KIT") &&
+         str_eq(ENG_ANALOG.presets[trk[1].preset].name, "BOOM BASS") && str_eq(ENG_ANALOG.presets[trk[2].preset].name, "DUST KEYS");
+    bad += check("FEEL BOOM BAP: 90 BPM, 58 % swing, BOOMBAP KIT, BOOM BASS, DUST KEYS", ok);
+    feel_apply(1);
+    ok = song.g[G_BPM] == 78 && song.g[G_SWING] == 60 && pump_depth_c == 3u && str_eq(ENG_DRUM.presets[trk[0].preset].name, "DUST KIT");
+    feel_apply(3);
+    ok &= song.g[G_BPM] == 142 && pump_depth_c == 0u && str_eq(ENG_ANALOG.presets[trk[1].preset].name, "808 GLIDE");
+    for (i = 0; i < 4u; i++) ok &= str_eq(MI_NAME[MI_FEEL0 + i], NAME[i]) && str_eq(FEELS[i].name, NAME[i]);
+    bad += check("FEEL LO-FI and DRILL: tempo, swing, PUMP, their sounds; the rows named as the styles", ok);
+    return bad;
+}
+
 static int test_menu_tabs(void)
 {
     int bad = 0, ok = 1;
@@ -1688,9 +1721,9 @@ static int test_menu_tabs(void)
             }
     }
     ui_prefs = 0;
-    bad += check("MENU tabs: DISPLAY CONTROL AUDIO MIDI SYSTEM CHORD (8 8 8 8 8 3 rows; DEAF: AUDIO PUMP, PUMP REL; CHORD STRUM, BASS OCT, VOICING; 1.6.1 2ND CORE, a FELUCCA_CPU2=0 build SYSTEM 7; 1.8: CLEAR ALL; 1.5.5: SELECT, T1..T4 CHANNEL, AUTO SELECT, SCREEN WAKE), 1..8 each in a run, fit the page; tab gaps "
+    bad += check("MENU tabs: DISPLAY CONTROL AUDIO MIDI SYSTEM CHORD FEEL (8 8 8 8 8 3 4 rows; DEAF: FEEL BOOM BAP, LO-FI, TRAP, DRILL; DEAF: AUDIO PUMP, PUMP REL; CHORD STRUM, BASS OCT, VOICING; 1.6.1 2ND CORE, a FELUCCA_CPU2=0 build SYSTEM 7; 1.8: CLEAR ALL; 1.5.5: SELECT, T1..T4 CHANNEL, AUTO SELECT, SCREEN WAKE), 1..8 each in a run, fit the page; tab gaps "
                  "constant (S, LARGE)",
-                 ok && MTAB_COUNT == 6u && mtab_rows(MTAB_CHORD) == 3u && MI_TAB[MI_VOICING] == MTAB_CHORD && MI_TAB[MI_STRUM] == MTAB_CHORD && MI_TAB[MI_BASSOCT] == MTAB_CHORD && str_eq(MTAB_NAME[0], "DISPLAY") && str_eq(MTAB_NAME[MTAB_MIDI], "MIDI") &&
+                 ok && MTAB_COUNT == 7u && mtab_rows(MTAB_FEEL) == 4u && MI_TAB[MI_FEEL0] == MTAB_FEEL && !menu_valued(MI_FEEL3) && mtab_rows(MTAB_CHORD) == 3u && MI_TAB[MI_VOICING] == MTAB_CHORD && MI_TAB[MI_STRUM] == MTAB_CHORD && MI_TAB[MI_BASSOCT] == MTAB_CHORD && str_eq(MTAB_NAME[0], "DISPLAY") && str_eq(MTAB_NAME[MTAB_MIDI], "MIDI") &&
                  mtab_rows(MTAB_DISPLAY) == 8u && MI_TAB[MI_HOME] == MTAB_DISPLAY && mtab_rows(MTAB_CONTROL) == 8u && MI_TAB[MI_SELECT] == MTAB_CONTROL && mtab_rows(MTAB_AUDIO) == 8u && MI_TAB[MI_PUMP] == MTAB_AUDIO && MI_TAB[MI_PUMPREL] == MTAB_AUDIO &&
                  mtab_rows(MTAB_MIDI) == 8u && MI_TAB[MI_MFOLLOW] == MTAB_MIDI && MI_TAB[MI_SCRWAKE] == MTAB_MIDI && MI_SCRWAKE + 1u == MI_LCLEAR && MI_TAB[MI_LCLEAR] == MTAB_MIDI && MI_TAB[MI_TCH4] == MTAB_MIDI && mtab_rows(MTAB_SYSTEM) == 7u + FELUCCA_CPU2 && MI_TAB[MI_CLRALL] == MTAB_SYSTEM && !menu_valued(MI_CLRALL) &&
 #if FELUCCA_CPU2
@@ -1719,7 +1752,9 @@ static int test_menu_tabs(void)
     turn(EN_ALGO, -1); turn(EN_ALGO, -1); ok &= ui.menu_sel == MI_LOWCUT;
     turn(EN_ALGO, -1); ok &= ui.menu_sel == MI_LATCH;   /* (back at the row left there) */
     turn(EN_ALGO, -1); ok &= ui.menu_sel == MI_LEDS;
-    turn(EN_ALGO, -1); ok &= ui.menu_sel == MI_STRUM && menu_tab() == MTAB_CHORD;   /* (wraps; DEAF: CHORD is the last tab) */
+    turn(EN_ALGO, -1); ok &= ui.menu_sel == MI_FEEL0 && menu_tab() == MTAB_FEEL;   /* (wraps; DEAF: FEEL is the last tab) */
+    turn(EN_ALGO, -1); ok &= ui.menu_sel == MI_STRUM && menu_tab() == MTAB_CHORD;
+    turn(EN_ALGO, 1); ok &= ui.menu_sel == MI_FEEL0;
     turn(EN_ALGO, 1); ok &= ui.menu_sel == MI_LEDS;
     bad += check("MENU: ALGORITHM steps between the tabs and wraps, each tab back at its last row", ok && ui.menu == 1);
     turn(EN_ALGO, 1); turn(EN_PRESET, -1);            /* CONTROL: from FX LATCH up to KNOB ACCEL */
@@ -10071,6 +10106,7 @@ int main(void)
     bad += test_categories();
     bad += test_display_preferences();
     bad += test_menu_tabs();
+    bad += test_feel();
     bad += test_menu_project_rows();
     bad += test_information();
     bad += test_chain();

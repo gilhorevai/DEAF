@@ -1865,6 +1865,8 @@ static void ui_input(void)
                 ui_message(ml_clear_all() ? "LEARN CLEARED" : "NOTHING LEARNED");
             } else if (kind == CF_LOAD_PROJ) {
                 project_load(ui.confirm_trk & 3u);
+            } else if (kind == CF_FEEL) {
+                if (!chain_busy()) feel_apply(ui.confirm_trk);
             } else if (kind == CF_CLEAR_ALL) {
                 (void)project_new();
             } else if (kind == CF_CLEAN_SOUND) {

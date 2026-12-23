@@ -199,15 +199,15 @@ static void menu_head(void)
  *                   CLOSE is in the header: the four would not fit in S (cv_key_row drops words, from the last)
  * Drawn in two bands (the canvas holds 124 rows) split in a gap between two rows; while the tabs slide only their
  * strip (24..58) is drawn again */
-static const uint16_t MTAB_ICON[MTAB_COUNT] = {ICON_X_EYE, ICON_X_KNOB, ICON_X_SPEAKER, ICON_MIDI, ICON_X_COG, ICON_X_STAR};
+static const uint16_t MTAB_ICON[MTAB_COUNT] = {ICON_X_EYE, ICON_X_KNOB, ICON_X_SPEAKER, ICON_MIDI, ICON_X_COG, ICON_X_STAR, ICON_X_PATTERN};
 #define MT_Y 29                                        /* the tab bar */
 #define MT_H 24
-#define MT_IW 22                                       /* a cushion with its icon alone (the icon centred in it; 1.2, five
+#define MT_IW 20                                       /* a cushion with its icon alone (the icon centred in it; 1.2, five
                                                         * tabs: 26, up to 1.1.5 32) */
 #define MT_NX 24                                       /* the name's pen in the one shown; 10 px after it */
 #define MT_X0 6
 #define MT_X1 234
-#define MT_GAP 4                                       /* between two tabs, always (the bar centred in MT_X0..MT_X1; 1.2, five
+#define MT_GAP 3                                       /* between two tabs, always (the bar centred in MT_X0..MT_X1; 1.2, five
                                                         * tabs: 5, up to 1.1.5 8) */
 #define MT_ONE 64                                      /* mt.pos per tab */
 #define MP_Y 59                                        /* the rows' panel */
@@ -569,6 +569,9 @@ static void menu_input(uint32_t oct)                  /* oct: ui_input.c oct_tap
         } else if (ui.menu_sel == MI_CLRALL) {          /* CLEAR ALL (1.8, #266): the dialog, out of the menu */
             menu_close();
             confirm_open(CF_CLEAR_ALL, 0);
+        } else if (ui.menu_sel >= MI_FEEL0) {            /* FEEL (DEAF): the dialog first, the sounds of four tracks change */
+            menu_close();
+            confirm_open(CF_FEEL, ui.menu_sel - MI_FEEL0);
         } else if (ui.menu_sel == MI_PANEL) {
             panel_setup();
             scrn.idle = fm1_ms;                         /* (SCREEN OFF: its own loop had the input) */
