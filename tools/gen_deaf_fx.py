@@ -3,17 +3,19 @@
 # Copyright (C) 2026 DEAF contributors
 """DEAF "RANGE" FX sprites (firmware/src/hud_fx.c): original, hand-drawn 2-bit pixel tables -> build/gen/deaf_fx.h.
 
-Nothing here is traced or copied from any game: a starburst flash, a tumbling brass case, a spark, two neutral targets
-(a paper silhouette and a steel plate on a post), a crosshair. Pixel values: '.' = transparent, '1' '2' '3' = three
+Nothing here is traced or copied from any game: a starburst flash, a tumbling brass case, a spark, the zombies
+(pre-rendered shaded "3D" frames, see tools/render_zombies.py: idle, hit, reel, fall, lie, plus a red gore overlay), a crosshair. Pixel values: '.' = transparent, '1' '2' '3' = three
 tone slots; hud_fx.c maps them to the palette tokens at draw time (so BUNKER, NIGHTSCOPE, DUSTBOWL and Felucca's own
 all work). Authoring shortcuts, all in this file: a "quarter" is mirrored on both axes (and transposed, so a spike
-drawn once appears on both axes), a "half" is mirrored left->right; the targets' fall frames are the up frame
-foreshortened about its base; an outline pass (tone 3) is added around the targets.
+drawn once appears on both axes), a "half" is mirrored left->right. The zombie frames come from tools/zombie_frames.py.
 
 Packing: row-major, 4 px per byte, first pixel in bits 7..6. Usage: gen_deaf_fx.py out.h [--png sheet.png]"""
 import argparse
 import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from zombie_frames import GORE_FRAMES, ZOMBIE_FRAMES  # noqa: E402  (tools/render_zombies.py makes it)
 
 BUDGET = 6144          # bytes of flash for all the sprites
 
@@ -114,54 +116,6 @@ STEEL = ["....111",            # a half, 7 x 24: a round plate with a ring, on a
          "....111",
          "..11111",
          "1111111"]
-ZOMBIE_A = ["....111",         # a half, 7 x 24: a zombie, arms out, mouth open, a wound on the chest, legs apart
-            "...1111",
-            "..11111",
-            "..12111",
-            "..11111",
-            "...1112",
-            "....111",
-            "1111111",
-            "1111111",
-            "1.11111",
-            "1.11111",
-            "..11111",
-            "..11211",
-            "..11111",
-            "..11111",
-            "..11111",
-            "..111..",
-            "..111..",
-            "..111..",
-            "..111..",
-            "..111..",
-            "..111..",
-            ".1111..",
-            ".1111.."]
-ZOMBIE_B = ["....111",         # the other step: arms up and a lurch, one leg dragging
-            "...1111",
-            "..11111",
-            "..12111",
-            "1.11111",
-            "1..1112",
-            "1...111",
-            "1.11111",
-            "1111111",
-            "..11111",
-            "..11111",
-            "..11111",
-            "..11211",
-            "..11111",
-            "..11111",
-            "..11111",
-            "..111..",
-            "..111..",
-            "...111.",
-            "...111.",
-            "....11.",
-            "....11.",
-            "...111.",
-            "...111."]
 XHAIR = [[".....111",          # a quarter, 8 x 8: a ring and four ticks, a gap at the centre
           "...11..2",
           "..1....2",
@@ -218,27 +172,14 @@ def outline(g, tone=3):
     return [[tone if v == -1 else v for v in r] for r in o]
 
 
-def fall(g, scales=(1.0, 0.68, 0.36, 0.12)):
-    """the up frame foreshortened about its base (the target falls away from the shooter): same box, bottom aligned"""
-    h, w = len(g), len(g[0])
-    out = []
-    for s in scales:
-        nh = max(3, round(h * s))
-        f = [[0] * w for _ in range(h)]
-        for y in range(nh):
-            f[h - nh + y] = list(g[min(h - 1, y * h // nh)])
-        out.append(f)
-    return out
-
-
 def sprites():
     d = {}
     d["FLASH"] = [quarter(FLASH_L), quarter(FLASH_M), quarter(FLASH_S)]          # 24, 16, 10 px
     d["SPARK"] = [quarter(q) for q in SPARK]                                     # 10 px
     d["CASING"] = [grid(c) for c in CASING]
-    za, zb = outline(half(ZOMBIE_A)), outline(half(ZOMBIE_B))
-    d["PAPER"] = fall(za)                                                        # a zombie (A), falling when shot
-    d["STEEL"] = fall(zb)                                                        # a second kind (B), falling when shot
+    d["PAPER"] = [grid(f) for f in ZOMBIE_FRAMES["A"]]                           # a zombie, 5 frames: idle, hit, reel, fall, lying
+    d["STEEL"] = [grid(f) for f in ZOMBIE_FRAMES["B"]]                           # its other shamble step, then the same death
+    d["GORE"] = [grid(f) for f in GORE_FRAMES]                                   # the red spray / chunks / pool over each frame
     d["XHAIR"] = [quarter(q) for q in XHAIR]                                     # 16 px
     return d
 
