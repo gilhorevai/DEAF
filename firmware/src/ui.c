@@ -857,6 +857,42 @@ static void page_turn(int32_t dir)
     page_entered();
 }
 
+/* DEAF ROOMS: the five places the work happens, DECK (HOME), GRID (a drum track's steps) / KEYS (another's roll),
+ * SOUND (the EDIT pages) and MIX (the mixer). HOME held with SELECT turned walks them (ui_input.c); the taps of the
+ * page buttons are as before. room_of: the room the page shown is in, -1 none (SAVE, SCALE, CLOCK ..) */
+static int32_t room_of(void)
+{
+    uint32_t fam;
+    if (ui.home)
+        return 0;
+    fam = cur_page()->fam;
+    return fam == FAM_SEQ ? 1 : fam == FAM_EDIT ? 2 : fam == FAM_TRK && cur_page()->graph == GR_TRK ? 3 : -1;
+}
+static void room_turn(int32_t dir)
+{
+    static const char *const NAME[4] = {"DECK", "GRID", "SOUND", "MIX"};
+    int32_t r = room_of();
+    const char *nm;
+    char m[16];
+    r = r < 0 ? (dir > 0 ? 0 : 3) : (r + (dir > 0 ? 1 : 3)) % 4;
+    coral_ed_f = 0;
+    if (r == 0)
+        go_home();
+    else if (r == 3) {
+        ui.fam_last[FAM_TRK] = 0;                     /* (the family's first, the MIXER) */
+        ui.home = 0;
+        open_family(FAM_TRK);
+    } else {
+        ui.home = 0;                                  /* (open_family: not "the same button again") */
+        ui.page = 0;
+        open_family(r == 1 ? FAM_SEQ : FAM_EDIT);
+    }
+    nm = r == 1 && !drum_track(&trk[song.sel]) ? "KEYS" : NAME[r];
+    str_cpy(m, "ROOM ", 6);
+    str_cpy(m + 5, nm, 8);
+    ui_message(m);
+}
+
 /* ------------------------------------------------------- track setup --- */
 static int seq_is_empty(const track_t *t)
 {

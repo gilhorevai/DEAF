@@ -337,7 +337,8 @@ static void draw_head(void)
                    (ui.msg_t ? str_hash(7u, ui.msg) : ui.layer * 7919u + (uint32_t)layer_locked() * 3u) + (uint32_t)song.g[G_BPM] * 101u + (ui.bpm_t != 0) * 31u +
                    (uint32_t)seq_counting() * 7u + (ui_prefs & PREF_BPM_LOCK) * 4099u +
                    (uint32_t)batt_shown() * 7777u + (chain.running ? (chain.row + 1u) * 104729u : 0u) +
-                   (slot ? str_hash(11u, sl) : 0u) + (uint32_t)midi_lit(song.sel) * 15485863u + (uint32_t)hfx_window_ok() * 6553u;   /* (1.5.5; the window's end redraws it) */
+                   (slot ? str_hash(11u, sl) : 0u) + (uint32_t)midi_lit(song.sel) * 15485863u + (uint32_t)hfx_window_ok() * 6553u +
+                   (uint32_t)song.g[G_SWING] * 40009u + (song.playing ? (trk[song.sel].seq_idx / 16u + 1u) * 1299709u : 0u);   /* (1.5.5; the window's end redraws it) */
     int msg = ui.msg_t || ui.layer;
     int centre = !msg || ui.bpm_t || ui.layer == LAYER_GLO;   /* the BPM being changed: it stays, the message right */
     int32_t rx = HEAD_REC_X;
@@ -401,9 +402,25 @@ static void draw_head(void)
             cv_icon_mid(lx + HEAD_GAP - ib[0], H_HEAD / 2, 16, ICON_X_LOCK, T_MID, T_BG);
             lx += HEAD_GAP + ib[2] - ib[0];
         }
+
         if (msg) {                                     /* right of the BPM, over the right slot */
             int32_t x = lx + 9 > 142 ? lx + 9 : 142;
             head_msg(x, 236 - x);
+        }
+        else if (!chain.running && !song.octave) {      /* DEAF: the swing (playing: the bar) right of the BPM */
+            char sw[12];
+            int32_t x = lx + 10;
+            if (song.playing) {
+                str_cpy(sw, "BAR ", 5);
+                fmt_int(sw + 4, (int32_t)(trk[song.sel].seq_idx / 16u) + 1);
+            } else {
+                str_cpy(sw, "SW ", 4);
+                fmt_int(sw + 3, 50 + (int32_t)song.g[G_SWING] / 5);
+            }
+            if (x + text_w(&AF_S, sw) <= HEAD_GRP_R) {
+                GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
+                cv_text(x, HEAD_SY, &AF_S, sw, song.playing ? T_THEME : T_MID);
+            }
         }
     } else {
         head_msg(-1, HEAD_MSG_W);

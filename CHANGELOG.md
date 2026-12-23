@@ -4,6 +4,8 @@
 
 New:
 
+- New frame: the panel is on top and the four knob cards sit under it (as the knobs sit under the screen), the footer below. The header shows the swing next to the tempo (the bar number while playing).
+- ROOMS: hold HOME and turn SELECT to walk DECK, GRID (KEYS on a melodic track), SOUND and MIX. HOME's own taps are as before.
 - Every knob card wears a bar on its left edge (the theme colour, the accent while the knob turns), on every screen and in LARGE.
 - The mixer marks the selected strip with a theme bar on its top edge.
 - The piano roll shades its beats alternately, as the drum grid does.

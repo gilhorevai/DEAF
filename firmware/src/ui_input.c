@@ -1983,6 +1983,11 @@ static void ui_input(void)
      * pass runs, so one landing after the layer's read went to the page as well: KNOB 1..4 edited the layer's control
      * and the page under it (HOME's sound, motion recorded), PRESETS could load a sound. They stay for the next pass */
     kq |= lay;
+    if (!lay && !ui.menu && !ui.confirm && !name_on() && ((fm1_in.buttons >> panel.btn[B_HOME]) & 1u) &&
+        (s = panel_enc(EN_SELECT)) != 0) {              /* DEAF ROOMS: HOME held, SELECT turned: DECK GRID/KEYS SOUND MIX */
+        room_turn(s);
+        ui.home_t0 |= 2u;                               /* (no HOME tap, no menu) */
+    }
     if (!lay && (s = panel_enc(EN_PRESET)) != 0)
         presets_turn(s);
     if (!lay && (s = panel_enc(EN_ALGO)) != 0 && coral_home()) {   /* DEAF: CoralFlower's ALGORITHM: the chord algorithm */

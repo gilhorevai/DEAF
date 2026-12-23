@@ -3001,6 +3001,26 @@ static int test_product_ux(void)
     ui.menu_sel = MI_ABOUT; press(B_OCTUP); press(B_REC);
     bad += check("REC in ABOUT does nothing (the document and its scroll stay)",
                  ui.menu == 2 && !ui.menu_scroll && song.rec == 0 && !transport_req);
+    {   /* DEAF ROOMS: HOME held, SELECT turned: DECK > GRID > SOUND > MIX > DECK, the other way back; no HOME tap, no menu */
+        int32_t seq[5], k;
+        ui_power_on();
+        btn_down(B_HOME); frame();
+        for (k = 0; k < 5; k++) {
+            turn(EN_SELECT, 1); frame();
+            seq[k] = room_of();
+        }
+        ok = seq[0] == 1 && seq[1] == 2 && seq[2] == 3 && seq[3] == 0 && seq[4] == 1 && !ui.menu;
+        turn(EN_SELECT, -1); frame();
+        ok &= room_of() == 0;
+        frames(900);                                   /* (held past the menu's time: the turn took the hold) */
+        ok &= !ui.menu;
+        btn_up(B_HOME); frames(50);
+        ok &= room_of() == 0 && ui.home;               /* (no HOME tap on release: still on the DECK) */
+        press(B_HOME);
+        ok &= !ui.home && cur_page()->graph == GR_TRK;  /* (HOME's taps as before) */
+        ui_power_on();
+    }
+    bad += check("DEAF ROOMS: HOME held + SELECT turned walks DECK, GRID, SOUND, MIX; HOME's own taps unchanged", ok);
     ui_power_on(); press(B_HOME);
     bad += check("1.2: HOME tapped on HOME opens the four-channel MIXER", cur_page()->graph == GR_TRK && !ui.home &&
                  cur_fam() == FAM_TRK && FAM_BTN[cur_fam()] == B_HOME);
