@@ -149,6 +149,9 @@ int main(void)
         bad += check("first start: chords on track 1, on a sound for chords", trk[0].p[P_CHRD] == CH_CORAL && str_eq(nm, "DUSTY EP") && trk[0].engine == ENGI_FM6);
         sound_name(&trk[1], nm);
         bad += check("first start: the bass track has the 808", str_eq(nm, "808 BASS") && trk[1].engine == 0u);
+        sound_name(&trk[2], nm);
+        bad += check("first start: DEAF opens on the drums: track 3 TRAP KIT with its beat, selected, 140 BPM", str_eq(nm, "TRAP KIT") && trk[2].engine == ENGI_DRUM && !seq_is_empty(&trk[2]) && song.sel == 2u && song.g[G_BPM] == 140);
+        song.sel = 0;                                           /* (the chords are track 1: SELECT it) */
         keys(1u << key_of(DEAF_ROLE_BUTTON, 1) | 1u << key_of(DEAF_ROLE_ROOT, 7));
         bad += check("first start: a chord sounds all its notes, and one bass note", sounding(&trk[0], g) >= 3u && sounding(&trk[1], g) == 1u);
         keys(0);

@@ -1662,27 +1662,27 @@ static void wdt_key(void) { fm1_ms++; if (fm1_ms % 50u == 0u) fm1_in.notes = 1u;
 static int test_feel(void)
 {
     int bad = 0, ok;
-    static const char *const NAME[4] = {"BOOM BAP", "LO-FI", "TRAP", "DRILL"};
+    static const char *const NAME[4] = {"TRAP", "BOOM BAP", "LO-FI", "DRILL"};
     uint32_t i;
     ui_power_on();
     hold(B_HOME);
-    ui.menu_sel = MI_FEEL2; ui.menu = 1; ui.force = 1;
+    ui.menu_sel = MI_FEEL0; ui.menu = 1; ui.force = 1;
     press(B_OCTUP);
-    ok = ui.confirm == CF_FEEL && ui.confirm_trk == 2u && !ui.menu;
+    ok = ui.confirm == CF_FEEL && ui.confirm_trk == 0u && !ui.menu;
     press(B_OCTDN);
     ok &= ui.confirm == CF_NONE && song.g[G_BPM] == 120;
-    bad += check("FEEL: OCT+ on TRAP asks first, OCT- changes nothing", ok);
-    ui.menu_sel = MI_FEEL2; ui.menu = 1;
+    bad += check("FEEL: OCT+ on TRAP (the first row) asks first, OCT- changes nothing", ok);
+    ui.menu_sel = MI_FEEL0; ui.menu = 1;
     press(B_OCTUP); press(B_OCTUP);
     ok = ui.confirm == CF_NONE && song.g[G_BPM] == 140 && song.g[G_SWING] == 0 && trk[0].eng_req == ENGI_DRUM &&
          str_eq(ENG_DRUM.presets[trk[0].preset].name, "TRAP KIT") && str_eq(ENG_ANALOG.presets[trk[1].preset].name, "808 BASS") &&
          !seq_is_empty(&trk[0]) && !seq_is_empty(&trk[1]);
     bad += check("FEEL TRAP: 140 BPM, no swing, TRAP KIT with its pattern on T1, 808 BASS on T2", ok);
-    feel_apply(0);
+    feel_apply(1);
     ok = song.g[G_BPM] == 90 && song.g[G_SWING] == 40 && str_eq(ENG_DRUM.presets[trk[0].preset].name, "BOOMBAP KIT") &&
          str_eq(ENG_ANALOG.presets[trk[1].preset].name, "BOOM BASS") && str_eq(ENG_ANALOG.presets[trk[2].preset].name, "DUST KEYS");
     bad += check("FEEL BOOM BAP: 90 BPM, 58 % swing, BOOMBAP KIT, BOOM BASS, DUST KEYS", ok);
-    feel_apply(1);
+    feel_apply(2);
     ok = song.g[G_BPM] == 78 && song.g[G_SWING] == 60 && pump_depth_c == 3u && str_eq(ENG_DRUM.presets[trk[0].preset].name, "DUST KIT");
     feel_apply(3);
     ok &= song.g[G_BPM] == 142 && pump_depth_c == 0u && str_eq(ENG_ANALOG.presets[trk[1].preset].name, "808 GLIDE");

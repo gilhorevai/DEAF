@@ -1423,7 +1423,7 @@ static void autosave_poll(void)
 #endif
 }
 
-/* DEAF, a fresh device: track 1 plays chords, so a sound that suits them and plays them all (the power-on ACID is a mono
+/* DEAF, a fresh device: track 3 is a TRAP KIT and selected (the keys play drums); track 1 plays chords, so a sound that suits them and plays them all (the power-on ACID is a mono
  * bass), and the 808 on track 2, which the chords' bass uses. Found by name: the lists may grow */
 static void deaf_sound_named(track_t *t, uint32_t ei, const char *name)
 {
@@ -1440,6 +1440,11 @@ static void deaf_first_sounds(void)
 {
     deaf_sound_named(&trk[0], ENGI_FM6, "DUSTY EP");
     deaf_sound_named(&trk[1], 0, "808 BASS");
+    deaf_sound_named(&trk[2], ENGI_DRUM, "TRAP KIT");   /* DEAF opens on the drums (trap is the lead style): track 3 selected, the keys */
+    if (ENG_DRUM.presets[trk[2].preset].pat && ENG_DRUM.presets[trk[2].preset].pat <= NPATTERNS)   /* are its pads, its starter beat in, 140 BPM; */
+        pat_load(&trk[2], (uint32_t)ENG_DRUM.presets[trk[2].preset].pat - 1u);                      /* the chords are track 1, one SELECT away */
+    song.sel = 2;
+    song.g[G_BPM] = 140;
     undo.trk = undo.what = 0;                          /* (nothing of the user's to take back) */
 }
 

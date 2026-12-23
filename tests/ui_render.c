@@ -1188,7 +1188,7 @@ static void setup(int s)
     case S_HOME_DECK: tracks_scene(1); ui_home_view = HV_DECK; song.g[G_SWING] = 40; pump_depth_c = 3; trk[2].p[P_MUTE] = 1; break;
     case S_HOME_DECK_STOPPED: tracks_scene(0); ui_home_view = HV_DECK; break;
     case S_MENU_FEEL: ui.menu = 1; ui.menu_sel = MI_FEEL1; break;
-    case S_CONFIRM_FEEL: confirm_open(CF_FEEL, 2); break;
+    case S_CONFIRM_FEEL: confirm_open(CF_FEEL, 0); break;
     case S_HOME_LEVELS: tracks_scene(1); ui_home_view = HV_LEVELS; trk[1].p[P_LEVEL] = 90; ui.hot_col = 1; ui.hot_t = 30; break;
     /* 1.5: the INSERT pages (fx.c track_insert): CRUSH (#177: BITS RATE LPF), FOLD at MIX 60 %, PHASR, OFF; INSERT 2 */
     case S_INSERT_CRUSH: set_ins_ui(IT_CRUSH, 64, 96, 80, 127); go_title("INSERT"); break;
