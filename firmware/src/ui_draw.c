@@ -574,6 +574,8 @@ static void draw_column_tall(uint32_t c, const char *label, const char *val, con
     uint32_t ic = mot ? ICON_X_MOTION : icon, isz = 16u;
     cv_begin(COL_W, LG_CARD_H, T_BG);
     cv_rrect(0, 0, COL_W, LG_CARD_H, 4, T_SURF, T_BG);
+    if (label[0] || val[0])                              /* (DEAF: the bar on the left edge, as the small cards) */
+        cv_rect(0, 7, 2, LG_CARD_H - 14, hot ? T_ACCENT : vc == T_DIM ? T_DIM : T_THEME);
     {   /* the knob: "K1" .. "K4" on a pill */
         uint16_t fill = hot ? T_ACCENT : label[0] || val[0] ? T_KEY : T_DIM;
         mw = ink_w(&AF_M, k) + 10;
@@ -722,6 +724,7 @@ static void draw_column(uint32_t c, const char *label, const char *val, const ch
         cv_rrect(0, 0, COL_W, COL_H, 4, T_SURF, T_BG);
     }
     if (label[0] || val[0]) {
+        cv_rect(0, 7, 2, COL_H - 14, hot ? T_ACCENT : vc == T_DIM ? T_DIM : T_THEME);   /* DEAF: a bar on the card's left edge, the accent while it turns (the value strip repaints it too) */
         if (!strip && label[0]) {
             /* MENU > LARGE on a list / graph page or a layer (LK_LABEL): the label in M where it fits the card (its
              * capitals rows 5..15, the icon on them when it fits too), else in S as without LARGE */

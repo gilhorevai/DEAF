@@ -4,6 +4,7 @@
 
 New:
 
+- Every knob card wears a bar on its left edge (the theme colour, the accent while the knob turns), on every screen and in LARGE.
 - The mixer marks the selected strip with a theme bar on its top edge.
 - The piano roll shades its beats alternately, as the drum grid does.
 - The drum grid draws each beat as a pad bank: a rounded panel under its four steps, so the bar and the backbeat read at a glance.
