@@ -142,23 +142,25 @@ static uint8_t sync_reload;                  /* engine / preset / project / user
 #define ACC T_THEME                /* values, curves */
 #define VAL(c) ((c) == ui.hot_col && ui.hot_t ? T_ACCENT : T_THEME)   /* the knob just turned: accent */
 #define RATIO(d, v) ((d)->max > (d)->min ? ((int32_t)(v) - (d)->min) * 1000 / ((d)->max - (d)->min) : -1)
-/* layout: header 0..24, four cards 28..72 (57 px at x 3 + 59 c),
- * the panel 76..198 (a SURF area; the graphs live in it), footer 202..240; BG between them */
+/* layout (DEAF: the panel on top, the knobs under it, as the knobs sit under the screen): header 0..24, the panel
+ * 28..150 (a SURF area; the graphs live in it), the four knob cards 154..198 (57 px at x 3 + 59 c), footer 202..240;
+ * BG between them */
 #define Y_HEAD 0
 #define H_HEAD 24
-#define Y_LABEL 28                    /* the cards */
-#define Y_SEP_END 72
+#define Y_LABEL 154                   /* the cards */
+#define Y_SEP_END 198
 #define CARD_W 57
 #define CARD_H 44
 #define CARD_X(c) (3 + 59 * (int32_t)(c))
-#define Y_GRAPH 76                    /* the panel */
+#define Y_GRAPH 28                    /* the panel */
 #define H_GRAPH 122
 #define Y_FOOT 202
 #define H_FOOT 38
-/* MENU > LARGE (large_kind below): on the value pages the cards are tall (28..132) and the panel a strip
- * (136..198); elsewhere (lists, rolls, layers) the layout above, its card labels in M */
+/* MENU > LARGE (large_kind below): on the value pages the panel is a strip (28..90) and the cards tall
+ * (94..198); elsewhere (lists, rolls, layers) the layout above, its card labels in M */
 #define LG_CARD_H 104
-#define LG_Y_GRAPH 136
+#define LG_Y_LABEL 94
+#define LG_Y_GRAPH 28
 #define LG_H_GRAPH 62
 
 static struct {
@@ -408,6 +410,7 @@ static uint32_t large_kind(void)
 }
 /* the geometry of the page shown: the cards' height, the panel's top and height */
 static uint32_t card_h(void) { return large_kind() == LK_TALL ? LG_CARD_H : CARD_H; }
+static uint32_t card_y(void) { return large_kind() == LK_TALL ? LG_Y_LABEL : Y_LABEL; }
 static uint32_t graph_y(void) { return large_kind() == LK_TALL ? LG_Y_GRAPH : Y_GRAPH; }
 static uint32_t graph_h(void) { return large_kind() == LK_TALL ? LG_H_GRAPH : H_GRAPH; }
 static int large_face_has(const char *s)                /* every glyph of s in the sparse L face */

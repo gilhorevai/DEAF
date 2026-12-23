@@ -8387,7 +8387,7 @@ static uint16_t lg_px(int32_t x, int32_t y) { return swap16(host_screen[y * 240 
 static int lg_value_rows(uint32_t c)                    /* rows of card c's value band holding the value's colour */
 {
     int32_t x, y, n = 0;
-    for (y = Y_LABEL + 40; y < Y_LABEL + 76; y++)
+    for (y = LG_Y_LABEL + 40; y < LG_Y_LABEL + 76; y++)
         for (x = CARD_X(c); x < CARD_X(c) + CARD_W; x++)
             if (lg_px(x, y) == T_THEME) { n++; break; }
     return n;
@@ -8419,11 +8419,11 @@ static int test_large(void)
     /* HOME: tall cards (rows 28..132) and the strip (136..198); the footer as it was */
     frame();
     ok = ui.home && large_kind() == LK_TALL && card_h() == LG_CARD_H && graph_y() == LG_Y_GRAPH && strip_kind() == SK_SCOPE;
-    ok &= lg_px(30, Y_SEP_END + 1) == T_SURF && off[(Y_SEP_END + 1) * 240 + 30] == swap16(T_BG);     /* a card where the gap was */
-    ok &= lg_px(5, LG_Y_GRAPH - 2) == T_BG && off[(LG_Y_GRAPH - 2) * 240 + 5] == swap16(T_SURF);   /* a gap in the panel (x 5: left of the first DECK pad) */
+    ok &= lg_px(30, Y_GRAPH + H_GRAPH + 2) == T_SURF && off[(Y_GRAPH + H_GRAPH + 2) * 240 + 30] == swap16(T_BG);     /* a card where the gap was */
+    ok &= lg_px(5, LG_Y_GRAPH + LG_H_GRAPH + 1) == T_BG && off[(LG_Y_GRAPH + LG_H_GRAPH + 1) * 240 + 5] == swap16(T_SURF);   /* a gap in the panel (x 5: left of the first DECK pad) */
     ok &= lg_px(30, LG_Y_GRAPH + 1) == T_SURF;
     for (c = 0; c < 4u; c++)                                      /* each column's K pill, over its knob */
-        ok &= lg_px(CARD_X(c) + 8, Y_LABEL + LG_MY + LG_MH / 2) == T_KEY;
+        ok &= lg_px(CARD_X(c) + 8, LG_Y_LABEL + LG_MY + LG_MH / 2) == T_KEY;
     ok &= !memcmp(off + Y_FOOT * 240, host_screen + Y_FOOT * 240, 240u * H_FOOT * sizeof *off);
     bad += check("#15 LARGE ON: HOME's cards tall (a K1..K4 pill over each column), the scope a strip, the footer kept", ok);
 
@@ -8441,7 +8441,7 @@ static int test_large(void)
     turn(EN_K2, 3);
     {
         int32_t x, y, diff[4] = {0, 0, 0, 0};
-        for (y = Y_LABEL; y < Y_LABEL + LG_CARD_H; y++)
+        for (y = LG_Y_LABEL; y < LG_Y_LABEL + LG_CARD_H; y++)
             for (c = 0; c < 4u; c++)
                 for (x = CARD_X(c); x < CARD_X(c) + CARD_W; x++)
                     diff[c] += off[y * 240 + x] != host_screen[y * 240 + x];
