@@ -107,8 +107,9 @@ static uint32_t sel_mode(void) { return ((ui_prefs2 >> 4) & 1u) | ((ui_prefs2 >>
 static uint32_t leds_inv(void) { return settings_leds == LEDS_INV && ui_leds_inv - 1u < 2u ? ui_leds_inv : 0u; }
 /* DEAF: HV_RANGE .. HV_RANGE_OFF: the shooting-range screen on HOME (hud_fx.c) with its FX setting AUTO (full), LOW or OFF; saved in the
  * same byte as the other HOME looks, so no settings layout changes */
-enum { HV_SCOPE, HV_TRACKS, HV_LEVELS, HV_RANGE, HV_RANGE_LOW, HV_RANGE_OFF, HV_COUNT };
-static int home_range(void) { return ui_home_view >= HV_RANGE && ui_home_view < HV_COUNT; }
+enum { HV_DECK, HV_TRACKS, HV_LEVELS, HV_RANGE, HV_RANGE_LOW, HV_RANGE_OFF, HV_SCOPE, HV_COUNT };   /* (DEAF: the default, the byte's 0, is the DECK; the scope moved to 6) */
+static int home_range(void) { return ui_home_view >= HV_RANGE && ui_home_view <= HV_RANGE_OFF; }
+static int home_deck(void) { return ui_home_view == HV_DECK; }
 static int home_tracks(void) { return ui_home_view == HV_TRACKS || ui_home_view == HV_LEVELS; }
 static int home_levels(void) { return ui_home_view == HV_LEVELS; }
 enum { RP_CLICK, RP_LEVEL, RP_COUNTIN };
@@ -231,7 +232,7 @@ static struct {
 } ui;
 /* DEAF CORAL HOME: the selected track plays CORAL chords (CHRD = CORAL): HOME is CoralFlower's play screen (the chord, its
  * keys, QUANTIZE KEY SCALE GLIDE; ui_graph.c draw_coral_home, ui_draw.c draw_columns, ui_input.c) */
-static int coral_home(void) { return ui.home && TSEL->p[P_CHRD] == CH_CORAL && ui_home_view == HV_SCOPE; }   /* (MENU > DISPLAY > HOME: SCOPE = the CoralFlower screen; RANGE = the zombies) */
+static int coral_home(void) { return ui.home && TSEL->p[P_CHRD] == CH_CORAL && ui_home_view == HV_DECK; }   /* (MENU > DISPLAY > HOME: DECK = the CoralFlower screen on a CHRD CORAL track; RANGE = the zombies) */
 static int coral_ed(void) { return coral_home() && coral_ed_f; }       /* SEL on it: CoralFlower's chord editor (TYPE ADD INV BASS) */
 
 enum { CF_NONE, CF_CLEAR_SEQ, CF_CLEAR_TRK, CF_OVR_PROJ, CF_OVR_USER, CF_LOAD_PAT,

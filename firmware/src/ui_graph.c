@@ -1192,6 +1192,16 @@ static uint32_t graph_signature(void)
         coral_boot();
         return coral_home_sig(t);
     }
+    if (ui.home && home_deck()) {                    /* DEAF: HOME > DECK: when a tile changes (the playing step: every step) */
+        h = (h ^ (uint32_t)song.sel * 7777u ^ (uint32_t)song.g[G_BPM] * 131u ^ (uint32_t)song.g[G_SWING] * 1291u ^ pump_depth_c * 104729u ^
+             (uint32_t)song.playing * 40503u ^ ui.cursor * 15485863u) * 16777619u;
+        for (i = 0; i < NTRK; i++) {
+            const track_t *k = &trk[i];
+            h = (h ^ (k->p[P_MUTE] != 0) ^ (uint32_t)k->eng_req * 3u ^ (uint32_t)k->preset * 257u ^ (uint32_t)k->user * 7919u ^
+                 steps_hash(k) * 31u ^ (song.playing ? k->seq_idx * 99991u : 0u) ^ (uint32_t)clamp(k->p[P_SLEN], 1, NSTEP) * 1299709u) * 16777619u;
+        }
+        return h;
+    }
     if (ui.home)
         return h ^ (ui.frame / 2u);                  /* scope: redraw every other frame */
     h ^= (uint32_t)pg->graph * 131u + TSEL->eng_req + song.sel * 7777u + ui.page * 1291u;
@@ -1918,6 +1928,56 @@ static void draw_home_tracks(void)
     for (c = 0; c < NTRK; c++)
         home_track_row(c);
 }
+/* HOME > DECK (DEAF): the session at a glance as four pads, one a track: its number and sound, its 16 steps standing
+ * as bars (the playing one lit), MUTE struck dim, the selected pad the theme's colour; over them the feel in one line:
+ * tempo, swing as the MPC counts it (50 + SWG / 5 %), PUMP. A pad is a track, not a menu page: SELECT / the track keys
+ * still pick it, the knobs are its sound's */
+static void graph_deck(void)
+{
+    uint32_t c, i;
+    char b[32], d[16];
+    int32_t sw = 50 + (int32_t)song.g[G_SWING] / 5;
+    fmt_int(b, song.g[G_BPM]);
+    str_cpy(b + str_len(b), " BPM  SWING ", 14);
+    fmt_int(b + str_len(b), sw);
+    str_cpy(b + str_len(b), " %", 3);
+    if (pump_depth_c) {
+        str_cpy(b + str_len(b), "  PUMP ", 9);
+        fmt_int(b + str_len(b), (int32_t)pump_depth_c * 10);
+    }
+    cv_text(10, 5 - AF_S_CAP_Y, &AF_S, b, T_MID);
+    for (c = 0; c < NTRK; c++) {
+        const track_t *t = &trk[c];
+        const step_t *st = seq_steps(t);
+        uint32_t sel = c == song.sel, mute = t->p[P_MUTE] != 0, len = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP);
+        uint32_t pg = song.playing ? t->seq_idx / 16u : sel ? ui.cursor / 16u : 0u, ph;
+        int32_t x = 6 + (int32_t)c * 57, y = 18;
+        uint16_t bg = sel ? T_THEME : T_RAISE, ink = sel ? T_INK : mute ? T_MID : T_TEXT, on = sel ? T_INK : mute ? T_MID : T_ACCENT;
+        int32_t th = (int32_t)graph_h() - 26, k2;
+        if (pg * 16u >= len)
+            pg = 0;
+        ph = song.playing && t->seq_idx / 16u == pg ? t->seq_idx % 16u : 0xFFu;
+        cv_rrect(x, y, 54, th, 5, bg, T_SURF);
+        d[0] = (char)('1' + c);
+        d[1] = 0;
+        cv_text_on(x + 6, y + 4 - AF_M_CAP_Y, &AF_M, d, ink, bg);
+        if (mute)
+            cv_text_on(x + 54 - 6 - text_w(&AF_S, "MUTE"), y + 6 - AF_S_CAP_Y, &AF_S, "MUTE", ink, bg);
+        trk_short_name(c, d);                        /* the sound's name on two lines at its first space */
+        for (k2 = 0; d[k2] && d[k2] != ' '; k2++)
+            ;
+        if (d[k2]) {
+            d[k2] = 0;
+            cv_free_text(x + 6, y + 36 - AF_S_CAP_Y, &AF_S, d + k2 + 1, ink, bg, 44);
+        }
+        cv_free_text(x + 6, y + 24 - AF_S_CAP_Y, &AF_S, d, ink, bg, 44);
+        for (i = 0; i < 16u && pg * 16u + i < len; i++) {
+            const step_t *k = &st[pg * 16u + i];
+            int32_t bx = x + 3 + (int32_t)i * 3, bh = k->time == ST_NOTE && (k->n || k->hit) ? ((k->flags & SF_ACCENT) || (k->acc & k->hit) ? 14 : 9) : 2;
+            cv_rect(bx, y + th - 4 - bh, 2, bh, i == ph ? (sel ? T_INK : T_TEXT) : bh > 2 ? on : (sel ? T_MID : T_MID));
+        }
+    }
+}
 /* oscilloscope of the output, triggered on a rising zero crossing: a RAISE centre line, the trace 2 px (in silence
  * a flat line on it; MENU > SCREEN OFF keeps it from staying on the panel for hours) */
 static void graph_scope(uint16_t c)
@@ -2426,6 +2486,9 @@ static void draw_graph(void)
     } else if (ui.home && coral_home()) {
         cv_oy = 0;
         graph_coral_home(t);
+    } else if (ui.home && home_deck()) {
+        cv_oy = 0;
+        graph_deck();
     } else if (ui.home) {
         cv_oy = 0;
         graph_scope(c);
