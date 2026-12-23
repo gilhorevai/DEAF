@@ -348,9 +348,9 @@ static const dv_kit_t DV_KIT[DV_NKIT][DV_NLANE] = {
         /* 80's bell (the 808 cowbell): squares 540 / 800 Hz */
         {DVT_BELL, 50, 1161, 252, 2697, {109, 129, 3413, 30000, 45, 0, 0, 0, 0, 0, 0, 0, 0}},
     },
-    {   /* BOOM (DEAF): a round dusty kick, a fat snare, a dry clap, soft hats */
-        /* 58 Hz round kick, a short drop, tau 90 ms */
-        {DVT_PUNCH, 58, 550, 190, 3000, {90, 110, 150, 14000, 6000, 1500, 7000, 12000, 0, 0, 0, 0, 0}},
+    {   /* BOOM (DEAF): a punchy gritty kick, a fat snare, a dry clap, soft hats */
+        /* 71 Hz punchy gritty kick: a hard click, driven harmonics, a short body, tau 95 ms */
+        {DVT_PUNCH, 62, 600, 95, 3030, {90, 60, 340, 30000, 24000, 1800, 30000, 30000, 0, 0, 0, 0, 0}},
         /* 185 Hz body shell, noise 2.5 .. 6 kHz, tau 50 ms */
         {DVT_SNARE, 40, 860, 210, 3680, {150, 0, 100, 60, 20000, 16000, 1500, 6000, 30, 3000, 22000, 0, 1828}},
         /* a dry clap: band 1.1 kHz, 3 teeth, a short tail */
