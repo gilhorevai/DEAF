@@ -565,6 +565,78 @@ static void kick_speaker(void)
     fails += bad != 0;
 }
 
+/* the BOOM kit's kick as a boom-bap kick (measured against LinnDrum, MRK-2, TR-505 and a studio kick: tools/ and
+ * CHANGELOG): a clean body, not a clipped square (the earlier one was: 70 % of the first 100 ms at the rails), short,
+ * a beater of noise on the front and the sampler's grit; the two extras (the beater: c.ng, the grit: c.gr_inc) each
+ * change the hit and nothing else when off, and a small speaker still hears it */
+static void boom_kick(void)
+{
+    static dv_coef_t c;
+    static dv_voice_t v;
+    static float y[3][FS / 2];
+    dv_param_t p;
+    uint32_t m, i, k, flat = 0, runs = 0, bad = 0;
+    double c150, a150, a1500[3], pk = 0;
+    char why[200] = "";
+    dv_default(&p, DV_KTYPE(10, 0));
+    for (m = 0; m < 3u; m++) {                           /* 0: as designed, 1: no beater, 2: no grit */
+        int32_t o[CTL];
+        dv_setup(&c, &p);
+        if (m == 1u)
+            c.ng = 0;
+        if (m == 2u)
+            c.gr_inc = 0;
+        dv_init(&v, c.type);
+        dv_trigger(&v);
+        for (i = 0; i < FS / 2u; i += CTL) {
+            dv_run(&c, &v, 0, o, CTL);
+            for (k = 0; k < CTL; k++)
+                y[m][i + k] = o[k] / 32768.0f;
+        }
+        for (i = 0; i < FS / 2u; i++)
+            if (fabs(y[m][i]) > pk && m == 0)
+                pk = fabs(y[m][i]);
+    }
+    for (i = 0; i < FS / 10u; i++)                       /* flat tops: a clipped body sits at the rails */
+        flat += fabs(y[0][i]) > 0.9 * pk;
+    for (i = 1; i < FS / 20u; i++)                       /* the hold repeats a sample: 1 - 26 / 44.1 of them (the first
+                                                          * 50 ms: later the tail is too quiet to change per sample) */
+        runs += y[0][i] == y[0][i - 1] && y[0][i] != 0;
+    for (m = 0; m < 3u; m++) {                           /* the energy above 1.5 kHz in the first 8 ms */
+        static buf_t t;
+        for (i = 0; i < FS / 125u; i++)
+            t.y[i] = y[m][i];
+        t.n = FS / 125u;
+        spectrum(&t, 0, 1 << 13, 1500, &c150, &a1500[m]);
+    }
+    {
+        static buf_t t;
+        for (i = 0; i < FS / 5u; i++)
+            t.y[i] = y[0][i];
+        t.n = FS / 5u;
+        spectrum(&t, 0, 1 << 14, 150, &c150, &a150);
+    }
+    if ((double)flat / (FS / 10u) > 0.15)
+        snprintf(why + strlen(why), sizeof why - strlen(why), " %.0f %% of the first 100 ms flat at the top;", 100.0 * flat / (FS / 10u));
+    if (a150 < -20)
+        snprintf(why + strlen(why), sizeof why - strlen(why), " above 150 Hz %.1f dB (at least -20);", a150);
+    if (a1500[0] < a1500[1] + 3)
+        snprintf(why + strlen(why), sizeof why - strlen(why), " the beater adds %.1f dB above 1.5 kHz (at least 3);", a1500[0] - a1500[1]);
+    if (runs < FS / 100u)
+        snprintf(why + strlen(why), sizeof why - strlen(why), " the grit holds %u samples (at least %u);", runs, FS / 100u);
+    {
+        uint32_t same = 0;                               /* without the grit no sample is held, but the hit is the same body */
+        for (i = 1; i < FS / 20u; i++)
+            same += y[2][i] == y[2][i - 1] && y[2][i] != 0;
+        if (same > FS / 1000u)
+            snprintf(why + strlen(why), sizeof why - strlen(why), " %u samples held with the grit off;", same);
+    }
+    bad = why[0] != 0;
+    printf("drum_test: BOOM kick: %.0f %% flat at the top, above 150 Hz %.1f dB, the beater +%.1f dB above 1.5 kHz in 8 ms, "
+           "%u samples held by the grit: %s%s\n", 100.0 * flat / (FS / 10u), a150, a1500[0] - a1500[1], runs, bad ? "FAIL" : "ok", why);
+    fails += bad;
+}
+
 /* ------------------------------------------------------------- keys --- */
 static void keys(void)
 {
@@ -916,11 +988,11 @@ static const float KTGT[DV_NKIT][DV_NLANE][2] = {
      {0.500, 13024}, {0.200, 3480}, {0.010, 2421}, {0.220, 1590}},
     {{0.620, 1863}, {0.120, 4518}, {0.230, 5906}, {0.210, 9473},   /* PERC: 10 77 77 66 66 66 77 66 */
      {0.270, 9422}, {0.110, 1379}, {0.110, 3517}, {0.050, 1274}},
-    /* DEAF: TRAP, BOOM and TRAP2 (measured, KTGT=1), built for hip-hop: TRAP's kick an 808 sub at 46 Hz, BOOM's a punchy gritty 71 Hz;
+    /* DEAF: TRAP, BOOM and TRAP2 (measured, KTGT=1), built for hip-hop: TRAP's kick an 808 sub at 46 Hz, BOOM's a sampler-style 62 Hz kick with a noise beater and 26 kHz / 10-bit grit;
      * the TRAP kits' TOM and RIM lanes play a second snare and a second clap */
     {{0.950, 474}, {0.150, 6987}, {0.240, 6498}, {0.040, 10928},   /* TRAP */
      {0.200, 10817}, {0.280, 4039}, {0.040, 5895}, {0.220, 1590}},
-    {{0.210, 2618}, {0.160, 4075}, {0.140, 5334}, {0.070, 9034},   /* BOOM */
+    {{0.100, 3796}, {0.160, 4075}, {0.140, 5334}, {0.070, 9034},   /* BOOM */
      {0.270, 8900}, {0.250, 566}, {0.010, 2421}, {0.890, 5224}},
     {{0.590, 1877}, {0.090, 8389}, {0.460, 6711}, {0.030, 10894},  /* TRAP2 */
      {0.280, 10858}, {0.110, 5740}, {0.060, 5601}, {0.220, 1590}},
@@ -1399,6 +1471,7 @@ int main(int argc, char **argv)
     retrigger();
     choke();
     kick_speaker();
+    boom_kick();
     keys();
     kits();
     kit_keys();

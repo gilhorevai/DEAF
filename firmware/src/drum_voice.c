@@ -99,6 +99,9 @@ typedef struct {                                         /* coefficients (dv_set
                                                           * tooth spacing (samples), teeth */
     uint8_t type, mrow;                                  /* mrow: the metal source's ratios (DV_METAL_R) */
     int16_t metal;                                       /* the metal source's pitch (p16) for this lane */
+    int32_t ng, gr_inc, gr_mask;                         /* kick: a noise click's level (Q15, 0: none; hp: its decay),
+                                                          * the grit's sample hold (Q16 per sample, 0: none) and its
+                                                          * quantiser mask (DEAF: SP-1200 style crush) */
 } dv_coef_t;
 
 typedef struct {
@@ -349,8 +352,9 @@ static const dv_kit_t DV_KIT[DV_NKIT][DV_NLANE] = {
         {DVT_BELL, 50, 1161, 252, 2697, {109, 129, 3413, 30000, 45, 0, 0, 0, 0, 0, 0, 0, 0}},
     },
     {   /* BOOM (DEAF): a punchy gritty kick, a fat snare, a dry clap, soft hats */
-        /* 71 Hz punchy gritty kick: a hard click, driven harmonics, a short body, tau 95 ms */
-        {DVT_PUNCH, 62, 600, 95, 3030, {90, 60, 340, 30000, 24000, 1800, 30000, 30000, 0, 0, 0, 0, 0}},
+        /* a boom-bap kick as an early sampler plays one (measured against LinnDrum, MRK-2, TR-505 and a studio kick):
+         * 62 Hz dropping from 120, a 14 ms beater of noise, 26 kHz / 10-bit grit, no clipping, tau 0.14 s to -40 dB */
+        {DVT_PUNCH, 62, 574, 70, 5600, {200, 40, 380, 9000, 5000, 0, 0, 6000, 0, 0, 32000, 14000, 842}},
         /* 185 Hz body shell, noise 2.5 .. 6 kHz, tau 50 ms */
         {DVT_SNARE, 40, 860, 210, 3680, {150, 0, 100, 60, 20000, 16000, 1500, 6000, 30, 3000, 22000, 0, 1828}},
         /* a dry clap: band 1.1 kHz, 3 teeth, a short tail */
@@ -608,6 +612,15 @@ static void dv_setup_kit(dv_coef_t *c, const dv_param_t *p)
             c->g[2] = v[6] + ((v[6] * acc) >> 8);
         }
         dv_drive(&c->g[3], &c->g[4], v[7] * ((int32_t)x + 64) / 128);
+        if (v[10]) {                                     /* a beater: a burst of noise, v11 us long (tau) */
+            c->ng = v[10] + ((v[10] * acc) >> 8);
+            c->hp = (int32_t)dv_k((uint32_t)v[11]);
+        }
+        if (v[12] >> 4) {                                /* grit: held at (v12 >> 4) x 500 Hz, quantised to v12 & 15
+                                                          * bits (0: not): the SP-1200 is 26040 Hz, 12 bits */
+            c->gr_inc = (int32_t)((((uint32_t)v[12] >> 4) * 500u << 16) / FS);
+            c->gr_mask = (v[12] & 15) ? ~((1 << (16 - (v[12] & 15))) - 1) : -1;
+        }
         break;
     }
     case DVT_SNARE:
@@ -772,7 +785,21 @@ static __attribute__((noinline)) void dv_kick_run(const dv_coef_t *c, dv_voice_t
             wph += c->inc[2];
             cn--;
         }
+        if (c->ng) {                                     /* the beater: low-passed noise under a fast decay */
+            int32_t nz = DV_NOISE(v);
+            v->s[1] += (nz - v->s[1]) >> 2;                    /* ~2.3 kHz */
+            x += (((v->s[1] * (v->s[0] >> 1)) >> 15) * c->ng) >> 15;
+            v->s[0] = (int32_t)(((uint32_t)v->s[0] * (uint32_t)c->hp) >> 15);
+        }
         y[i] = (softclip((x * c->g[3]) >> 12) * c->g[4]) >> 15;
+        if (c->gr_inc) {                                 /* grit: a sample hold and a quantiser, as an early sampler */
+            v->s[2] += c->gr_inc;
+            if (v->s[2] >= 65536) {
+                v->s[2] -= 65536;
+                v->s[3] = y[i] & c->gr_mask;
+            }
+            y[i] = v->s[3];
+        }
     }
     v->ph[0] = ph, v->ph[1] = cph, v->ph[2] = wph, v->e[0] = p1, v->e[1] = p2, v->e[2] = r, v->n = (uint16_t)cn;
     v->live = v->q[0] > DV_QUIET;
@@ -969,6 +996,7 @@ static void dv_strike(const dv_coef_t *c, dv_voice_t *v)
         v->cnt = c->hold;
         v->n = c->click;
         v->e[2] = c->k[2] ? 65536u : 0;                  /* the rise, if any */
+        v->s[0] = 65536;                                 /* the beater's envelope */
         break;
     case DVT_CLAP:
         v->q[0] = 0;
