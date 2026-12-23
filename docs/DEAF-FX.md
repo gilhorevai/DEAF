@@ -1,8 +1,10 @@
 # DEAF FX: music-reactive shooting-range animations
 
-Status: wired for the RANGE view (MENU > DISPLAY > HOME: RANGE / RANGE LOW / RANGE OFF; saved in the HOME byte, no settings layout change). The beat-grid window is not wired (see "Wiring steps left"). Host-tested only, not yet seen on the device. All art is original pixel work
-(`tools/gen_deaf_fx.py`): a starburst flash, a tumbling brass case, a spark, two zombies (arms out, shambling on the beat; they fall when shot) on a
-post as neutral targets, a crosshair, a radar scope. Nothing is taken or traced from a game.
+Status: wired for the RANGE view (MENU > DISPLAY > HOME: RANGE / RANGE LOW / RANGE OFF; saved in the HOME byte, no settings layout change). The beat-grid window is not wired (see "Wiring steps left"). Host-tested only, not yet seen on the device. All art is original
+(`tools/gen_deaf_fx.py`): a starburst flash, a tumbling brass case, a spark, a crosshair, a radar scope, and the zombies: shaded, "3D-looking" sprites
+pre-rendered from a small clay-style model of our own (`tools/render_zombies.py`, needs numpy, output committed as `tools/zombie_frames.py`; lit from the upper
+left, camera 10-36 degrees above, so a round limb reads round). Each shoots through five frames: idle (two shamble steps), hit (flinch, red spray), reel,
+fall (tumbling sideways, chunks) and lying (in a pool). Hit, reel and fall hold 4 ticks (60 ms) each; the bar's wrap raises them again in reverse. Nothing is taken or traced from a game.
 
 Previews (BUNKER, 2 bars of boom-bap at 90 BPM, kick/snare/hats + a clap, a perc and one chord change), rendered by the
 real `hud_fx.c`: `docs/hud-preview/range_fx.gif`, `range_fx@2x.gif`, `beat_grid_fx.gif`, `beat_grid_fx@2x.gif`

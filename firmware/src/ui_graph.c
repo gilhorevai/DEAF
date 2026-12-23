@@ -2328,7 +2328,7 @@ static void coral_sprite(const hfx_spr_t *s, int32_t x, int32_t y, uint16_t c1, 
 static void coral_scene(const deaf_chord_out_t *o)
 {
     static const uint8_t SK[20] = {9, 14, 11, 17, 8, 12, 20, 10, 15, 9, 13, 18, 11, 8, 16, 12, 19, 10, 14, 9};
-    static const uint8_t FR[8] = {0, 1, 2, 3, 3, 3, 2, 1};       /* fall, stay down, rise */
+    static const uint8_t FR[8] = {0, 1, 2, 3, 4, 4, 3, 2};       /* fall, stay down, rise */
     uint32_t i, now = fm1_ms, src = o->sounding && o->n ? 1u : 0u;
     if (src && (!zb_src || o->serial != zb_serial))              /* a new chord: one zombie a note goes down */
         for (i = 0; i < ZN && i < o->n; i++)
@@ -2345,7 +2345,12 @@ static void coral_scene(const deaf_chord_out_t *o)
         uint32_t e = zb_ms[i] ? now - (zb_ms[i] & ~1u) : 99999u, f = e < 800u ? FR[e / 100u] : 0u;
         int32_t x = 22 + 28 * (int32_t)i - 8;
         const hfx_spr_t *sp = &((i ^ (now / 500u)) & 1u ? HFX_STEEL : HFX_PAPER)[f];
-        coral_sprite(sp, x, 37, ux.mid, ux.accent, ux.raise);
+        uint32_t gf = f >= 1u && f <= 4u && e < 600u ? f : 0u;      /* the gore only on the way down: the pool under, the rest over */
+        if (gf == 4u)
+            coral_sprite(&HFX_GORE[4], x, 37, ux_mix(ux.rec, ux.text, 30), ux.rec, ux_mix(ux.rec, ux.bg, 55));
+        coral_sprite(sp, x, 37, ux_mix(ux.bg, ux.mid, 95), ux_mix(ux.bg, ux.mid, 48), ux_mix(ux.bg, ux.mid, 8));
+        if (gf && gf < 4u)
+            coral_sprite(&HFX_GORE[gf], x, 37, ux_mix(ux.rec, ux.text, 30), ux.rec, ux_mix(ux.rec, ux.bg, 55));
     }
 }
 /* text over the scene: the same text in the dark first, a pixel round it, so it reads on the flower and the sky */

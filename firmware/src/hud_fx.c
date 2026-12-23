@@ -154,6 +154,7 @@ static void hfx_hit(uint32_t step, uint32_t lv)
     hfx_mark_xh(i);
     if (hfx_tst[i] == 0) {
         hfx_tst[i] = 1;
+        hfx_ttt[i] = 3;                                     /* the hit frame holds for 4 ticks, so the fall can be seen */
         hfx_mark_tgt(i);
     }
 }
@@ -352,8 +353,9 @@ static void hfx_tick(uint32_t lv)           /* one 15 ms step of everything that
         uint8_t s = hfx_tst[i];
         if (s == 0 || s == 4)
             continue;
-        if (s == 8 && hfx_ttt[i]) { hfx_ttt[i]--; continue; }
+        if ((s == 8 || s < 4) && hfx_ttt[i]) { hfx_ttt[i]--; continue; }
         hfx_tst[i] = s == 7 ? 0 : s == 8 ? 5 : (uint8_t)(s + 1);
+        if (hfx_tst[i] < 4u) hfx_ttt[i] = 3;                /* hit, reel and fall: 4 ticks (60 ms) each */
         hfx_mark_tgt(i);
     }
     if (hfx_xh_fire && --hfx_xh_fire == 0)
@@ -366,7 +368,7 @@ static void hfx_tick(uint32_t lv)           /* one 15 ms step of everything that
 
 /* ---------------------------------------------------------------- drawing */
 #ifndef HFX_NO_GFX
-typedef struct { uint32_t gen; uint16_t flash[3], casing[3], spark[3], perc[3], paper[3], steel[3], xh[3], xhf[3]; } hfx_tones_t;
+typedef struct { uint32_t gen; uint16_t flash[3], casing[3], spark[3], perc[3], paper[3], steel[3], gore[3], xh[3], xhf[3]; } hfx_tones_t;
 static hfx_tones_t hft;
 static int32_t fx_tx, fx_ty, fx_tw, fx_th;          /* the screen rect being painted (canvas 0,0 = its top-left) */
 
@@ -377,8 +379,9 @@ static const hfx_tones_t *hfx_tones(void)
         hft.casing[0] = ux.text; hft.casing[1] = ux.theme; hft.casing[2] = ux_mix(ux.theme, ux.bg, 55);
         hft.spark[0] = ux.text;  hft.spark[1] = ux.theme;  hft.spark[2] = ux.rec;
         hft.perc[0] = ux.text;   hft.perc[1] = ux.accent;  hft.perc[2] = ux_mix(ux.accent, ux.bg, 50);
-        hft.paper[0] = ux_mix(ux.bg, ux.text, 80); hft.paper[1] = ux.rec; hft.paper[2] = ux_mix(ux.bg, ux.text, 22);
-        hft.steel[0] = ux.mid;   hft.steel[1] = ux.theme;  hft.steel[2] = ux_mix(ux.bg, ux.text, 22);
+        hft.paper[0] = ux_mix(ux.bg, ux.text, 90); hft.paper[1] = ux_mix(ux.bg, ux.text, 46); hft.paper[2] = ux_mix(ux.bg, ux.text, 9);
+        hft.steel[0] = ux.mid;   hft.steel[1] = ux_mix(ux.bg, ux.mid, 50);  hft.steel[2] = ux_mix(ux.bg, ux.mid, 10);
+        hft.gore[0] = ux_mix(ux.rec, ux.text, 30); hft.gore[1] = ux.rec; hft.gore[2] = ux_mix(ux.rec, ux.bg, 55);
         hft.xh[0] = ux.accent;   hft.xh[1] = ux.text;      hft.xh[2] = ux_mix(ux.accent, ux.bg, 50);
         hft.xhf[0] = ux.rec;     hft.xhf[1] = ux.text;     hft.xhf[2] = ux_mix(ux.rec, ux.bg, 50);
         hft.gen = ux.gen ? ux.gen : 1u;
@@ -523,10 +526,14 @@ static void hfx_range_paint(void)
             fx_line(RX_TGT_CX(i), 132, RX_MUZ_X + (RX_TGT_CX(i) - RX_MUZ_X) / 6, 170, h->seg_off);
     }
     for (i = 0; i < RX_TGT_N; i++) {                                        /* the pop-up targets */
-        static const uint8_t fr[9] = { 0, 1, 2, 3, 3, 2, 1, 0, 3 };
-        if (fx_hit(RX_TGT_CX(i) - 8, RX_TGT_Y, TGT_BOX_W, TGT_BOX_H))
-            fx_sprite(&((i ^ hfx_zw) & 1 ? HFX_STEEL : HFX_PAPER)[fr[hfx_tst[i]]], RX_TGT_CX(i) - 8, RX_TGT_Y,
-                      (i ^ hfx_zw) & 1 ? t->steel : t->paper, 0, 1);
+        static const uint8_t fr[9] = { 0, 1, 2, 3, 4, 3, 2, 1, 4 };   /* up, hit, reel, fall, lying, then back up */
+        uint32_t st = hfx_tst[i], f = fr[st], gf = (st >= 1 && st <= 4) || st == 8 ? f : 0u;   /* gore only on the way down */
+        int32_t tx = RX_TGT_CX(i) - 8;
+        if (fx_hit(tx, RX_TGT_Y, TGT_BOX_W, TGT_BOX_H)) {
+            if (gf == 4u) fx_sprite(&HFX_GORE[4], tx, RX_TGT_Y, t->gore, 0, 1);              /* the pool is under the body */
+            fx_sprite(&((i ^ hfx_zw) & 1 ? HFX_STEEL : HFX_PAPER)[f], tx, RX_TGT_Y, i & 1 ? t->steel : t->paper, 0, 1);
+            if (gf && gf < 4u) fx_sprite(&HFX_GORE[gf], tx, RX_TGT_Y, t->gore, 0, 1);       /* the spray and the chunks over it */
+        }
     }
     if (fx_hit(RX_TGT_CX(hfx_xh) - 8, RX_XH_Y - 8, 16, 16))                 /* the crosshair */
         fx_sprite(&HFX_XHAIR[hfx_xh_fire ? 1 : 0], RX_TGT_CX(hfx_xh) - 8, RX_XH_Y - 8, hfx_xh_fire ? t->xhf : t->xh, 0, 1);
