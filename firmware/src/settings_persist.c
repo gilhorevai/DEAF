@@ -104,6 +104,7 @@ static int settings_import(persist_t *p, int n)
         chord_bassoct_c = f[31] < 7u ? f[31] : 0u;
         pump_depth_c = f[26] < 11u ? f[26] : 0u;         /* MENU > AUDIO > PUMP, PUMP REL (fx.c): 0 = OFF / 150 ms, as before */
         pump_rel_c = f[27] < 7u ? f[27] : 0u;
+        levels_c = f[28] < 9u ? f[28] : 0u;              /* MENU > DEAF > 16 LEVELS */
         chord_cfg_c = (uint8_t)((f[29] & 0x73u) | (f[29] >> 2 & 3u) % 3u << 2);   /* CORAL HOME: algorithm, quantize; bit 4: BUNKER applied, 5: first start, 6: VOICING */
 
         {   uint32_t i;                              /* the edited chord forms: Top in [13][4..25], Side in [12][4..17], 16 bits each */
@@ -135,6 +136,7 @@ static void settings_export(persist_t *p)
     p->favorites.factory[13][29] = chord_cfg_c;
     p->favorites.factory[13][26] = pump_depth_c;       /* DEAF: MENU > AUDIO PUMP */
     p->favorites.factory[13][27] = pump_rel_c;
+    p->favorites.factory[13][28] = levels_c;           /* DEAF: MENU > DEAF 16 LEVELS */
     {   uint32_t i;
         for (i = 0; i < 18u; i++) {
             uint8_t *g = i < 11u ? &p->favorites.factory[13][4u + 2u * i] : &p->favorites.factory[12][4u + 2u * (i - 11u)];

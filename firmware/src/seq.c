@@ -1179,7 +1179,14 @@ static void key_on(uint32_t k, track_t *t)
         coral_key(k, t, 1);
         return;
     }
-    uint32_t n = chord_build(t, kb_note[k], kb_chord[k]), i, mc = trk_midi_ch(trk_index(t)), vel = kb_vel;
+    uint32_t n, i, mc = trk_midi_ch(trk_index(t)), vel = kb_vel;
+    if (levels_c && levels_c < 9u && drum_track(t)) {   /* DEAF 16 LEVELS: every key is the one lane, softer to the left, harder to the right */
+        kb_note[k] = DRUM_LANE_NOTE[levels_c - 1u];
+        vel = 10u + k * 117u / 26u;
+        if (vel > 127u)
+            vel = 127u;
+    }
+    n = chord_build(t, kb_note[k], kb_chord[k]);
     kb_chn[k] = 0;
     in_key = (uint8_t)(k + 1u);                     /* (the arp keeps the key: arp_add) */
     for (i = 0; i < n; i++) {

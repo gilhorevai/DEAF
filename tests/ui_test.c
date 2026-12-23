@@ -1688,6 +1688,33 @@ static int test_feel(void)
     ok &= song.g[G_BPM] == 142 && pump_depth_c == 0u && str_eq(ENG_ANALOG.presets[trk[1].preset].name, "808 GLIDE");
     for (i = 0; i < 4u; i++) ok &= str_eq(MI_NAME[MI_FEEL0 + i], NAME[i]) && str_eq(FEELS[i].name, NAME[i]);
     bad += check("FEEL LO-FI and DRILL: tempo, swing, PUMP, their sounds; the rows named as the styles", ok);
+    {   /* DEAF 16 LEVELS (MENU > DEAF): a DRUM track's keys are one lane, softer to the left, harder to the right */
+        uint32_t v0 = 0, v1 = 0, nn = 0, j, key;
+        feel_apply(0);
+        song.sel = 0;
+        for (key = 0; key < 2u; key++) {
+            uint32_t mask = key ? 1u << 26 : 1u;
+            levels_c = 0;
+            if (!key) {                                   /* OFF: key 0 is its own note, not the snare's */
+                host_notes = fm1_in.notes = 1u; frame(); events_block(CTL); frame();
+                for (j = 0; j < NVOICE; j++) if (trk[0].v[j].active && trk[0].v[j].note == 38u) nn++;
+                host_notes = fm1_in.notes = 0; frame(); events_block(CTL); frame();
+            }
+            levels_c = 2;                                 /* SNARE */
+            host_notes = fm1_in.notes = mask; frame(); events_block(CTL); frame();
+            for (j = 0; j < NVOICE; j++)
+                if (trk[0].v[j].active && trk[0].v[j].note == 38u) { if (key) v1 = trk[0].v[j].vel; else v0 = trk[0].v[j].vel; }
+            host_notes = fm1_in.notes = 0; frame(); events_block(CTL); frame();
+        }
+        levels_c = 0;
+        bad += check("16 LEVELS SNARE: key 1 and key 27 both play the snare, the first soft, the last hard; OFF: key 1 is not the snare",
+                     nn == 0u && v0 && v1 > v0 && v0 < 30u && v1 > 120u);
+        ok = menu_n(MI_LEVELS) == 9u && str_eq(menu_vname(MI_LEVELS, 0), "OFF") && str_eq(menu_vname(MI_LEVELS, 2), "SNARE") && MI_TAB[MI_LEVELS] == MTAB_CHORD;
+        menu_put(MI_LEVELS, 5);
+        ok &= menu_get(MI_LEVELS) == 5u && levels_c == 5u;
+        menu_put(MI_LEVELS, 0);
+        bad += check("16 LEVELS: a row of MENU > DEAF, OFF / the eight lanes", ok);
+    }
     return bad;
 }
 
@@ -1721,9 +1748,9 @@ static int test_menu_tabs(void)
             }
     }
     ui_prefs = 0;
-    bad += check("MENU tabs: DISPLAY CONTROL AUDIO MIDI SYSTEM CHORD FEEL (8 8 8 8 8 3 4 rows; DEAF: FEEL BOOM BAP, LO-FI, TRAP, DRILL; DEAF: AUDIO PUMP, PUMP REL; CHORD STRUM, BASS OCT, VOICING; 1.6.1 2ND CORE, a FELUCCA_CPU2=0 build SYSTEM 7; 1.8: CLEAR ALL; 1.5.5: SELECT, T1..T4 CHANNEL, AUTO SELECT, SCREEN WAKE), 1..8 each in a run, fit the page; tab gaps "
+    bad += check("MENU tabs: DISPLAY CONTROL AUDIO MIDI SYSTEM DEAF FEEL (8 8 8 8 8 4 4 rows; DEAF: 16 LEVELS; DEAF: FEEL BOOM BAP, LO-FI, TRAP, DRILL; DEAF: AUDIO PUMP, PUMP REL; CHORD STRUM, BASS OCT, VOICING; 1.6.1 2ND CORE, a FELUCCA_CPU2=0 build SYSTEM 7; 1.8: CLEAR ALL; 1.5.5: SELECT, T1..T4 CHANNEL, AUTO SELECT, SCREEN WAKE), 1..8 each in a run, fit the page; tab gaps "
                  "constant (S, LARGE)",
-                 ok && MTAB_COUNT == 7u && mtab_rows(MTAB_FEEL) == 4u && MI_TAB[MI_FEEL0] == MTAB_FEEL && !menu_valued(MI_FEEL3) && mtab_rows(MTAB_CHORD) == 3u && MI_TAB[MI_VOICING] == MTAB_CHORD && MI_TAB[MI_STRUM] == MTAB_CHORD && MI_TAB[MI_BASSOCT] == MTAB_CHORD && str_eq(MTAB_NAME[0], "DISPLAY") && str_eq(MTAB_NAME[MTAB_MIDI], "MIDI") &&
+                 ok && MTAB_COUNT == 7u && mtab_rows(MTAB_FEEL) == 4u && MI_TAB[MI_FEEL0] == MTAB_FEEL && !menu_valued(MI_FEEL3) && mtab_rows(MTAB_CHORD) == 4u && MI_TAB[MI_VOICING] == MTAB_CHORD && MI_TAB[MI_STRUM] == MTAB_CHORD && MI_TAB[MI_BASSOCT] == MTAB_CHORD && str_eq(MTAB_NAME[0], "DISPLAY") && str_eq(MTAB_NAME[MTAB_MIDI], "MIDI") &&
                  mtab_rows(MTAB_DISPLAY) == 8u && MI_TAB[MI_HOME] == MTAB_DISPLAY && mtab_rows(MTAB_CONTROL) == 8u && MI_TAB[MI_SELECT] == MTAB_CONTROL && mtab_rows(MTAB_AUDIO) == 8u && MI_TAB[MI_PUMP] == MTAB_AUDIO && MI_TAB[MI_PUMPREL] == MTAB_AUDIO &&
                  mtab_rows(MTAB_MIDI) == 8u && MI_TAB[MI_MFOLLOW] == MTAB_MIDI && MI_TAB[MI_SCRWAKE] == MTAB_MIDI && MI_SCRWAKE + 1u == MI_LCLEAR && MI_TAB[MI_LCLEAR] == MTAB_MIDI && MI_TAB[MI_TCH4] == MTAB_MIDI && mtab_rows(MTAB_SYSTEM) == 7u + FELUCCA_CPU2 && MI_TAB[MI_CLRALL] == MTAB_SYSTEM && !menu_valued(MI_CLRALL) &&
 #if FELUCCA_CPU2

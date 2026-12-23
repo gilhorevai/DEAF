@@ -17,7 +17,7 @@
  * nothing of theirs is in the settings record (MI_PROJECT: menu_get / menu_put read and write song.g) */
 enum { MI_COLOR, MI_STYLE, MI_LARGE, MI_ANIM, MI_LEDS, MI_SCROFF, MI_SCOPE, MI_HOME, MI_HOLD, MI_ACCEL, MI_LATCH, MI_BPMLOCK, MI_SCLLED,
        MI_PREVIEW, MI_CHADD, MI_SELECT, MI_LOWCUT, MI_USB,
-       MI_CLICK, MI_CLKLVL, MI_COUNTIN, MI_TUNE, MI_PUMP, MI_PUMPREL, MI_MIDIIN, MI_TCH1, MI_TCH2, MI_TCH3, MI_TCH4, MI_MFOLLOW, MI_SCRWAKE, MI_LCLEAR, MI_STRUM, MI_BASSOCT, MI_VOICING, MI_SERIAL, MI_RESTORE, MI_HELP,
+       MI_CLICK, MI_CLKLVL, MI_COUNTIN, MI_TUNE, MI_PUMP, MI_PUMPREL, MI_MIDIIN, MI_TCH1, MI_TCH2, MI_TCH3, MI_TCH4, MI_MFOLLOW, MI_SCRWAKE, MI_LCLEAR, MI_STRUM, MI_BASSOCT, MI_VOICING, MI_LEVELS, MI_SERIAL, MI_RESTORE, MI_HELP,
 #if FELUCCA_CPU2
        MI_CPU2,                                        /* (not in a FELUCCA_CPU2=0 build: core.h) */
 #endif
@@ -43,7 +43,7 @@ static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM",
                                               "FX LATCH", "BPM LOCK", "SCALE LEDS", "STEP PREVIEW", "CHORD ENTRY", "SELECT",
                                               "SPEAKER EQ", "USB LEVEL", "CLICK", "CLICK LEVEL", "COUNT-IN", "TUNE", "PUMP", "PUMP REL",
                                               "MIDI IN", "T1 CHANNEL", "T2 CHANNEL", "T3 CHANNEL", "T4 CHANNEL",
-                                              "AUTO SELECT", "SCREEN WAKE", "LEARN CLEAR", "STRUM", "BASS OCT", "VOICING", "USB SERIAL", "RESTORE LAST", "HELP",
+                                              "AUTO SELECT", "SCREEN WAKE", "LEARN CLEAR", "STRUM", "BASS OCT", "VOICING", "16 LEVELS", "USB SERIAL", "RESTORE LAST", "HELP",
 #if FELUCCA_CPU2
                                               "2ND CORE",
 #endif
@@ -57,7 +57,7 @@ static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM",
  * (1.2: MIDI came in before SYSTEM, SYSTEM's index 3 -> 4) */
 enum { MTAB_DISPLAY, MTAB_CONTROL, MTAB_AUDIO, MTAB_MIDI, MTAB_SYSTEM, MTAB_CHORD, MTAB_FEEL, MTAB_COUNT };   /* (DEAF: CHORD, last: the editor's tab indexes stay) */
 #define MTAB_ROWS 8u
-static const char *const MTAB_NAME[MTAB_COUNT] = {"DISPLAY", "CONTROL", "AUDIO", "MIDI", "SYSTEM", "CHORD", "FEEL"};
+static const char *const MTAB_NAME[MTAB_COUNT] = {"DISPLAY", "CONTROL", "AUDIO", "MIDI", "SYSTEM", "DEAF", "FEEL"};
 static const uint8_t MI_TAB[MI_COUNT] = {
     MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY,   /* COLOR STYLE LARGE ANIM LEDS */
     MTAB_DISPLAY,                                                           /* SCREEN OFF (1.1.5) */
@@ -76,7 +76,7 @@ static const uint8_t MI_TAB[MI_COUNT] = {
     MTAB_MIDI,                                                              /* AUTO SELECT (1.5.5) */
     MTAB_MIDI,                                                              /* SCREEN WAKE (1.5.5: DISPLAY is full) */
     MTAB_MIDI,                                                              /* LEARN CLEAR (1.5) */
-    MTAB_CHORD, MTAB_CHORD, MTAB_CHORD,                                     /* STRUM, BASS OCT, VOICING (DEAF) */
+    MTAB_CHORD, MTAB_CHORD, MTAB_CHORD, MTAB_CHORD,                         /* STRUM, BASS OCT, VOICING, 16 LEVELS (DEAF) */
     MTAB_SYSTEM, MTAB_SYSTEM, MTAB_SYSTEM,                                  /* USB SERIAL, RESTORE LAST, HELP (1.5) */
 #if FELUCCA_CPU2
     MTAB_SYSTEM,                                                            /* 2ND CORE (1.6.1) */
@@ -192,7 +192,7 @@ static uint32_t menu_n(uint32_t row)
     return row == MI_COLOR ? palette_n() : row == MI_LOWCUT || (row >= MI_CLICK && row <= MI_COUNTIN) ? 3u :
            row == MI_HOLD ? 4u : row == MI_LEDS ? LEDS_ROWS : row == MI_SCROFF ? NELEM(SCROFF_N) :
            row == MI_TUNE ? TUNE_N : row == MI_MIDIIN ? NELEM(N_ROUTE) : MI_TCH(row) ? MCH_N : row == MI_ANIM ? 3u : row == MI_HOME ? HV_COUNT :
-           row == MI_SELECT ? SEL_N : row == MI_PUMP ? 11u : row == MI_PUMPREL ? 6u : row == MI_STRUM ? 6u : row == MI_BASSOCT ? 7u : 2u;
+           row == MI_SELECT ? SEL_N : row == MI_PUMP ? 11u : row == MI_PUMPREL ? 6u : row == MI_STRUM ? 6u : row == MI_BASSOCT ? 7u : row == MI_LEVELS ? 9u : 2u;
 }
 static uint32_t menu_get(uint32_t row)
 {
@@ -212,6 +212,7 @@ static uint32_t menu_get(uint32_t row)
     case MI_STRUM: return chord_strum_c == 0u ? 2u : chord_strum_c < 3u ? chord_strum_c - 1u : chord_strum_c < 6u ? chord_strum_c : 2u;   /* 20 30 40 60 80 120 */
     case MI_BASSOCT: return (uint32_t)(chord_bass_oct() + 3);
     case MI_VOICING: return chord_shell();
+    case MI_LEVELS: return levels_c < 9u ? levels_c : 0u;
     case MI_PUMP: return pump_depth_c < 11u ? pump_depth_c : 0u;
     case MI_PUMPREL: return pump_rel_c ? (pump_rel_c - 1u) % 6u : 2u;
     case MI_CLICK: case MI_CLKLVL: case MI_COUNTIN: return rp_get(row - MI_CLICK);
@@ -251,6 +252,10 @@ static const char *menu_vname(uint32_t row, uint32_t v)
         return N[v % 7u];
     }
     case MI_VOICING: return v ? "SHELL" : "FULL";
+    case MI_LEVELS: {                                  /* a drum track's keys play one lane at 27 levels of volume (seq.c key_on) */
+        static const char *const N[9] = {"OFF", "KICK", "SNARE", "CLAP", "HAT", "OPEN HAT", "TOM", "RIM", "BELL"};
+        return N[v % 9u];
+    }
     case MI_PUMP: {                                    /* the kick ducks the chords and bass: OFF, then 10 .. 100 % */
         static const char *const N[11] = {"OFF", "10 %", "20 %", "30 %", "40 %", "50 %", "60 %", "70 %", "80 %", "90 %", "100 %"};
         return N[v % 11u];
@@ -359,6 +364,7 @@ static void menu_put(uint32_t row, uint32_t v)
         break;
     case MI_PUMP: pump_depth_c = (uint8_t)(v < 11u ? v : 0u); break;   /* (read every block: fx.c pump_block; saved with the settings) */
     case MI_PUMPREL: pump_rel_c = (uint8_t)((v < 6u ? v : 2u) + 1u); break;
+    case MI_LEVELS: levels_c = (uint8_t)(v < 9u ? v : 0u); break;
     case MI_VOICING: chord_cfg_c = (uint8_t)((chord_cfg_c & ~CHORD_SHELL) | (v ? CHORD_SHELL : 0u)); break;
     case MI_BASSOCT: {
         int32_t o = (int32_t)(v < 7u ? v : 3u) - 3;
