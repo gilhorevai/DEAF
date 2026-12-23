@@ -176,6 +176,44 @@ int main(void)
         bad += check(".. recorded and played back as played", !once(1u << key_of(DEAF_ROLE_BUTTON, 1) | 1u << key_of(DEAF_ROLE_ROOT, 7), 1));
         menu_put(MI_VOICING, 0);
     }
+    {   persist_t pp; uint32_t i, j, late = 0, lo = 255u, hi = 0, same = 0, n = 0, maxl = 0, ph = 0xFFu; /* DEAF HUMANIZE, CHOKE, 16 LEVELS: rows, saved, behaviour */
+        reset();
+        menu_put(MI_HUMAN, 4); menu_put(MI_CHOKE, 2); menu_put(MI_LEVELS, 3);
+        memset(&pp, 0, sizeof pp); settings_export(&pp); human_c = choke_c = levels_c = 0; settings_import(&pp, sizeof pp);
+        bad += check("HUMANIZE 40 %, CHOKE HATS+SNR, 16 LEVELS CLAP: saved with the settings", menu_get(MI_HUMAN) == 4u && menu_get(MI_CHOKE) == 2u && menu_get(MI_LEVELS) == 3u);
+        memset(&pp, 0, sizeof pp); settings_export(&pp); pp.favorites.factory[12][30] = 0; settings_import(&pp, sizeof pp);
+        bad += check(".. older settings: OFF, HATS", menu_get(MI_HUMAN) == 0u && menu_get(MI_CHOKE) == 0u);
+        menu_put(MI_LEVELS, 0);
+        for (i = 0; i < 2000u; i++) { uint32_t v; human_c = 0; if (human_vel(100) != 100u) same++; human_c = 10; v = human_vel(100); n += v; if (v < lo) lo = v; if (v > hi) hi = v; }
+        human_c = 0;
+        bad += check("HUMANIZE velocity: OFF keeps it exactly; 100 % moves it within 70 .. 127 and around 100 (never 0)", !same && lo >= 70u && hi <= 127u && lo < 80u && hi > 120u && n / 2000u > 90u && n / 2000u < 110u);
+        for (i = 0; i < NSTEP; i++) { step_clear(&trk[1].step[i]); trk[1].step[i].time = ST_NOTE; trk[1].step[i].n = 1; trk[1].step[i].note[0] = 48; trk[1].step[i].vel = 100; }
+        trk[1].p[P_SLEN] = 16; trk[1].p[P_SQNT] = 1; song.g[G_BPM] = 120; song.g[G_SWING] = 0;
+        for (j = 0; j < 2u; j++) {                         /* OFF: no step is late; 100 %: some are, none by more than 1/4 of a step */
+            human_c = j ? 10u : 0u;
+            song.rec = 0; seq_start();
+            for (i = 0; i < 6000u; i++) {
+                events_block(CTL);
+                if (trk[1].seq_idx != ph) { ph = trk[1].seq_idx; if (trk[1].nd_late != ND_NONE) { late++; if (trk[1].nd_late > maxl) maxl = trk[1].nd_late; } }
+            }
+            seq_stop();
+            if (!j) { bad += check("HUMANIZE OFF: every step plays on its start", late == 0u); late = 0; ph = 0xFFu; }
+        }
+        human_c = 0;
+        bad += check("HUMANIZE 100 %: steps play late (some), never by more than 1/4 of a step, never early", late > 10u && maxl > 1u && maxl < 44100u * 60u / 480u / 4u);
+        song.sel = 0; set_engine_of(&trk[2], ENGI_DRUM); apply_preset_to(&trk[2], 0);
+        for (j = 0; j < 2u; j++) {                         /* CHOKE: a clap after a snare */
+            drum_lane_t *K;
+            choke_c = j ? 2u : 0u;
+            { int32_t mo[2 * CTL]; input_on(&trk[2], 38, 110); for (i = 0; i < 4u; i++) mix_block(mo, CTL); }
+            input_on(&trk[2], 39, 110);
+            K = drum_kit_of(&trk[2]);
+            if (!j) bad += check("CHOKE HATS: a clap leaves the snare ringing", K[DV_SNARE].v.choke == 0u);
+            else bad += check("CHOKE HATS+SNR: a clap cuts the snare off", K[DV_SNARE].v.choke == 1u);
+            for (i = 0; i < 400u; i++) events_block(CTL);
+        }
+        choke_c = 0;
+    }
     {   persist_t pp;                                          /* MENU > AUDIO PUMP, PUMP REL: saved with the settings */
         menu_put(MI_PUMP, 7); menu_put(MI_PUMPREL, 4);
         memset(&pp, 0, sizeof pp); settings_export(&pp); pump_depth_c = 0; pump_rel_c = 0; settings_import(&pp, sizeof pp);

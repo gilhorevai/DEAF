@@ -105,6 +105,9 @@ static int settings_import(persist_t *p, int n)
         pump_depth_c = f[26] < 11u ? f[26] : 0u;         /* MENU > AUDIO > PUMP, PUMP REL (fx.c): 0 = OFF / 150 ms, as before */
         pump_rel_c = f[27] < 7u ? f[27] : 0u;
         levels_c = f[28] < 9u ? f[28] : 0u;              /* MENU > DEAF > 16 LEVELS */
+        human_c = p->favorites.factory[12][30] & 15u;    /* HUMANIZE (low nibble, 0..10) and CHOKE (high, 0..2): FM6's favourites reach byte 30 only past preset 239 */
+        human_c = human_c < 11u ? human_c : 0u;
+        choke_c = p->favorites.factory[12][30] >> 4 < 3u ? (uint8_t)(p->favorites.factory[12][30] >> 4) : 0u;
         chord_cfg_c = (uint8_t)((f[29] & 0x73u) | (f[29] >> 2 & 3u) % 3u << 2);   /* CORAL HOME: algorithm, quantize; bit 4: BUNKER applied, 5: first start, 6: VOICING */
 
         {   uint32_t i;                              /* the edited chord forms: Top in [13][4..25], Side in [12][4..17], 16 bits each */
@@ -136,7 +139,8 @@ static void settings_export(persist_t *p)
     p->favorites.factory[13][29] = chord_cfg_c;
     p->favorites.factory[13][26] = pump_depth_c;       /* DEAF: MENU > AUDIO PUMP */
     p->favorites.factory[13][27] = pump_rel_c;
-    p->favorites.factory[13][28] = levels_c;           /* DEAF: MENU > DEAF 16 LEVELS */
+    p->favorites.factory[13][28] = levels_c;
+    p->favorites.factory[12][30] = (uint8_t)(human_c | choke_c << 4);   /* DEAF: HUMANIZE, CHOKE */           /* DEAF: MENU > DEAF 16 LEVELS */
     {   uint32_t i;
         for (i = 0; i < 18u; i++) {
             uint8_t *g = i < 11u ? &p->favorites.factory[13][4u + 2u * i] : &p->favorites.factory[12][4u + 2u * (i - 11u)];

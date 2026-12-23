@@ -248,8 +248,14 @@ static void drum_note_on(track_t *t, voice_t *v)
     if (lane == DV_KICK && pump_depth_c && v->vel > pump_hit)
         pump_hit = (uint8_t)v->vel;                      /* DEAF PUMP: the kick ducks the other parts (fx.c), muted or not:
                                                           * a muted kick is a ghost kick, the sidechain trick */
-    if (lane == DV_HATC && K[DV_HATO].v.live)            /* a closed hat chokes the open one */
+    if (lane == DV_HATC && K[DV_HATO].v.live && choke_c != 1u)   /* a closed hat chokes the open one (MENU > DEAF > CHOKE: not with OFF) */
         dv_choke(&K[DV_HATO].v);
+    if (choke_c == 2u) {                                 /* HATS+SNR: a clap and a snare cut each other off */
+        if (lane == DV_CLAP && K[DV_SNARE].v.live)
+            dv_choke(&K[DV_SNARE].v);
+        else if (lane == DV_SNARE && K[DV_CLAP].v.live)
+            dv_choke(&K[DV_CLAP].v);
+    }
 }
 
 /* the voice's amplitude: the hit, not the ADSR (which still runs, held at full so a release never ends

@@ -1748,9 +1748,9 @@ static int test_menu_tabs(void)
             }
     }
     ui_prefs = 0;
-    bad += check("MENU tabs: DISPLAY CONTROL AUDIO MIDI SYSTEM DEAF FEEL (8 8 8 8 8 4 4 rows; DEAF: 16 LEVELS; DEAF: FEEL BOOM BAP, LO-FI, TRAP, DRILL; DEAF: AUDIO PUMP, PUMP REL; CHORD STRUM, BASS OCT, VOICING; 1.6.1 2ND CORE, a FELUCCA_CPU2=0 build SYSTEM 7; 1.8: CLEAR ALL; 1.5.5: SELECT, T1..T4 CHANNEL, AUTO SELECT, SCREEN WAKE), 1..8 each in a run, fit the page; tab gaps "
+    bad += check("MENU tabs: DISPLAY CONTROL AUDIO MIDI SYSTEM DEAF FEEL (8 8 8 8 8 6 4 rows; DEAF: 16 LEVELS, HUMANIZE, CHOKE; DEAF: FEEL BOOM BAP, LO-FI, TRAP, DRILL; DEAF: AUDIO PUMP, PUMP REL; CHORD STRUM, BASS OCT, VOICING; 1.6.1 2ND CORE, a FELUCCA_CPU2=0 build SYSTEM 7; 1.8: CLEAR ALL; 1.5.5: SELECT, T1..T4 CHANNEL, AUTO SELECT, SCREEN WAKE), 1..8 each in a run, fit the page; tab gaps "
                  "constant (S, LARGE)",
-                 ok && MTAB_COUNT == 7u && mtab_rows(MTAB_FEEL) == 4u && MI_TAB[MI_FEEL0] == MTAB_FEEL && !menu_valued(MI_FEEL3) && mtab_rows(MTAB_CHORD) == 4u && MI_TAB[MI_VOICING] == MTAB_CHORD && MI_TAB[MI_STRUM] == MTAB_CHORD && MI_TAB[MI_BASSOCT] == MTAB_CHORD && str_eq(MTAB_NAME[0], "DISPLAY") && str_eq(MTAB_NAME[MTAB_MIDI], "MIDI") &&
+                 ok && MTAB_COUNT == 7u && mtab_rows(MTAB_FEEL) == 4u && MI_TAB[MI_FEEL0] == MTAB_FEEL && !menu_valued(MI_FEEL3) && mtab_rows(MTAB_CHORD) == 6u && MI_TAB[MI_HUMAN] == MTAB_CHORD && MI_TAB[MI_CHOKE] == MTAB_CHORD && MI_TAB[MI_VOICING] == MTAB_CHORD && MI_TAB[MI_STRUM] == MTAB_CHORD && MI_TAB[MI_BASSOCT] == MTAB_CHORD && str_eq(MTAB_NAME[0], "DISPLAY") && str_eq(MTAB_NAME[MTAB_MIDI], "MIDI") &&
                  mtab_rows(MTAB_DISPLAY) == 8u && MI_TAB[MI_HOME] == MTAB_DISPLAY && mtab_rows(MTAB_CONTROL) == 8u && MI_TAB[MI_SELECT] == MTAB_CONTROL && mtab_rows(MTAB_AUDIO) == 8u && MI_TAB[MI_PUMP] == MTAB_AUDIO && MI_TAB[MI_PUMPREL] == MTAB_AUDIO &&
                  mtab_rows(MTAB_MIDI) == 8u && MI_TAB[MI_MFOLLOW] == MTAB_MIDI && MI_TAB[MI_SCRWAKE] == MTAB_MIDI && MI_SCRWAKE + 1u == MI_LCLEAR && MI_TAB[MI_LCLEAR] == MTAB_MIDI && MI_TAB[MI_TCH4] == MTAB_MIDI && mtab_rows(MTAB_SYSTEM) == 7u + FELUCCA_CPU2 && MI_TAB[MI_CLRALL] == MTAB_SYSTEM && !menu_valued(MI_CLRALL) &&
 #if FELUCCA_CPU2
@@ -1853,6 +1853,7 @@ static int test_menu_tabs(void)
     }
     ui_prefs = 0; settings_hold = HOLD_DEF; settings_leds = LEDS_DIM; ui_style = ST_FLAT;
     settings.lowcut = 0; fx_lowcut = 0; menu_put(MI_COLOR, UI_GREY_INDEX);
+    human_c = 0; choke_c = 0; levels_c = 0;
     song.g[G_TUNE] = 0; song.g[G_ROUTE] = 0;
     bad += check("MENU: OCT+ / OCT- step every value row up / down (COLOR wraps, the rest stop), the menu stays", ok);
     {   /* the ON / OFF rows: up (a knob right, OCT+) is ON, the switch's knob to the right, whichever bit it is */
