@@ -11,6 +11,7 @@ New:
   - FM6: DUSTY EP, NEO EP, TRAP BELL, DARK BELL, HORN STAB, WARM PAD, SOFT MALLET, SOUL GTR.
   - WHEEL: SOUL ORGAN, DARK ORGAN.
   - DRUM: 808 KIT, DUST KIT, DRILL KIT, PHONK KIT, SOUL KIT.
+- Two drum kits built for hip-hop, TRAP and BOOM (KIT values 12 and 13, after PERC; older firmware plays them as the last kit it knows). TRAP: a 46 Hz 808 sub kick with a long tail and enough harmonics for the small speaker, a cracking snare, a clap, ticking hats. BOOM: a round 58 Hz kick, a body-heavy snare, a dry clap, soft noisy hats, a ride on BELL. The TRAP, BOOMBAP, 808, DUST, DRILL, PHONK and SOUL kit presets now play them, so those seven presets sound different.
 - MENU > CHORD > VOICING: FULL or SHELL (root, third and seventh of a seventh or larger chord). Saved with the settings.
 
 Fixed:

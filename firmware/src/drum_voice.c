@@ -76,7 +76,7 @@ enum {
 };
 /* a lane of a model kit as a type: the kit (1..DV_NKIT) in the high 4 bits, the lane in the low 3 (Felucca's own
  * types: 0 above). Its run (the DVT_* it plays through) is the kit's (DV_KIT) */
-#define DV_NKIT 8                                        /* (1.5.6, #216: DEEP TIGHT PERC after 77) */
+#define DV_NKIT 10                                       /* (1.5.6, #216: DEEP TIGHT PERC after 77) */
 #define DV_KITOF(t) ((uint32_t)(t) >> 4)
 #define DV_KTYPE(kit, lane) ((uint8_t)(((kit) << 4) | (lane)))
 
@@ -187,7 +187,7 @@ typedef struct {
     int16_t v[13];
 } dv_kit_t;
 /* the accent per kit: + (x / 16384) per accent step (75: +4 dB at full, as Felucca's own) */
-static const uint8_t DV_KIT_ACC[DV_NKIT] = {120, 45, 100, 40, 40, 80, 60, 70};
+static const uint8_t DV_KIT_ACC[DV_NKIT] = {120, 45, 100, 40, 40, 80, 60, 70, 100, 100};
 static const dv_kit_t DV_KIT[DV_NKIT][DV_NLANE] = {
     {   /* 80 */
         /* deep sine, a small drop, long decay */
@@ -329,6 +329,41 @@ static const dv_kit_t DV_KIT[DV_NKIT][DV_NLANE] = {
         {DVT_CLAVE, 32, 1568, 149, 2131, {84, 28000, 10000, 6348, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
         /* 66's bell: sines 830 / 613 Hz */
         {DVT_RIM, 40, 1280, 60, 3629, {-84, 30000, 7500, 4096, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
+    },
+    {   /* TRAP (DEAF): an 808 sub kick, a cracking snare, a clap on top, ticking hats */
+        /* 46 Hz sub, a quick drop, a long tail, harmonics and a click so a small speaker hears it, tau 0.26 s */
+        {DVT_PUNCH, 64, 481, 650, 1900, {40, 250, 96, 22000, 11000, 1444, 3500, 12000, 0, 0, 0, 0, 0}},
+        /* 200 Hz shell, bright noise 4 .. 9 kHz, a hard spike, tau 45 ms */
+        {DVT_SNARE, 40, 888, 190, 5200, {200, 0, 100, 40, 20000, 12000, 1750, 5500, 25, 14000, 32000, 9000, 1900}},
+        /* 1.2 kHz band, 4 close claps, a short tail */
+        {DVT_CLAP, 48, 1380, 330, 11700, {0, 4800, 1750, 3000, 6000, 30000, 40, 330, 4, 0, 0, 0, 0}},
+        /* six squares, a tick: tau 6 ms */
+        {DVT_HATC, 45, 1100, 40, 7000, {1950, 5120, 2060, 2042, 9000, 32767, 0, 3, 0, 0, 0, 0, 0}},
+        /* tau 60 ms */
+        {DVT_HATO, 63, 1100, 140, 8500, {1950, 5120, 2000, 2042, 3000, 32767, 0, 3, 0, 0, 0, 0, 0}},
+        /* a low 808 tom 100 Hz, bent, tau 0.2 s */
+        {DVT_TOM, 53, 740, 300, 2640, {60, 250, 1300, 800, 0, 6000, 0, 0, 0, 0, 0, 0, 0}},
+        /* 80's rim: 455 + 1667 Hz into a hard clip */
+        {DVT_RIM, 32, 1113, 12, 4599, {360, 12000, 30000, 32000, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
+        /* 80's bell (the 808 cowbell): squares 540 / 800 Hz */
+        {DVT_BELL, 50, 1161, 252, 2697, {109, 129, 3413, 30000, 45, 0, 0, 0, 0, 0, 0, 0, 0}},
+    },
+    {   /* BOOM (DEAF): a round dusty kick, a fat snare, a dry clap, soft hats */
+        /* 58 Hz round kick, a short drop, tau 90 ms */
+        {DVT_PUNCH, 60, 546, 230, 2900, {50, 180, 60, 12000, 5000, 1300, 3000, 9000, 12, 0, 0, 0, 0}},
+        /* 185 Hz body shell, noise 2.5 .. 6 kHz, tau 50 ms */
+        {DVT_SNARE, 40, 860, 210, 3680, {150, 0, 100, 60, 20000, 16000, 1500, 6000, 30, 3000, 22000, 0, 1828}},
+        /* a dry clap: band 1.1 kHz, 3 teeth, a short tail */
+        {DVT_CLAP, 48, 1350, 250, 14500, {0, 4096, 1678, 1500, 2500, 30000, 35, 400, 3, 0, 0, 0, 0}},
+        /* 66's noise hat: a narrow band at 8 kHz, soft */
+        {DVT_HATC, 45, 1900, 70, 8800, {1880, 1024, 1850, 2042, 0, 0, 7000, 3, 6, 0, 0, 0, 0}},
+        {DVT_HATO, 63, 1900, 190, 6300, {1880, 1024, 1850, 2042, 0, 0, 7000, 3, 6, 0, 0, 0, 0}},
+        /* a mid tom 110 Hz, tau 0.1 s */
+        {DVT_TOM, 53, 785, 220, 4055, {8, 100, 1302, 1200, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
+        /* 66's rim: 1.5 kHz */
+        {DVT_RIM, 32, 1441, 13, 8636, {304, 26000, 1000, 4096, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
+        /* a ride: 10's cymbal, shorter */
+        {DVT_CYM, 53, 1014, 1200, 10841, {1766, 3413, 1729, 3413, 16384, 20000, 60, 19661, 0, 2, 0, 0, 0}},
     },
 };
 
