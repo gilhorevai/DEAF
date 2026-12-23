@@ -173,6 +173,13 @@ int main(void)
         bad += check(".. recorded and played back as played", !once(1u << key_of(DEAF_ROLE_BUTTON, 1) | 1u << key_of(DEAF_ROLE_ROOT, 7), 1));
         menu_put(MI_VOICING, 0);
     }
+    {   persist_t pp;                                          /* MENU > AUDIO PUMP, PUMP REL: saved with the settings */
+        menu_put(MI_PUMP, 7); menu_put(MI_PUMPREL, 4);
+        memset(&pp, 0, sizeof pp); settings_export(&pp); pump_depth_c = 0; pump_rel_c = 0; settings_import(&pp, sizeof pp);
+        bad += check("PUMP 70 %, REL 320 ms: saved with the settings", menu_get(MI_PUMP) == 7u && menu_get(MI_PUMPREL) == 4u);
+        memset(&pp, 0, sizeof pp); settings_export(&pp); pp.favorites.factory[13][26] = pp.favorites.factory[13][27] = 0; settings_import(&pp, sizeof pp);
+        bad += check(".. older settings: OFF, 150 ms", menu_get(MI_PUMP) == 0u && menu_get(MI_PUMPREL) == 2u);
+    }
     {   uint32_t i, a = 1u << key_of(DEAF_ROLE_BUTTON, 1) | 1u << key_of(DEAF_ROLE_ROOT, 7);   /* STEP REC on SEQ > STEP */
         const step_t *s = &trk[0].step[0];
         static project_store_t st; static project_t q;

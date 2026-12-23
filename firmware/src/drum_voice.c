@@ -76,7 +76,7 @@ enum {
 };
 /* a lane of a model kit as a type: the kit (1..DV_NKIT) in the high 4 bits, the lane in the low 3 (Felucca's own
  * types: 0 above). Its run (the DVT_* it plays through) is the kit's (DV_KIT) */
-#define DV_NKIT 10                                       /* (1.5.6, #216: DEEP TIGHT PERC after 77) */
+#define DV_NKIT 11                                       /* (1.5.6, #216: DEEP TIGHT PERC after 77) */
 #define DV_KITOF(t) ((uint32_t)(t) >> 4)
 #define DV_KTYPE(kit, lane) ((uint8_t)(((kit) << 4) | (lane)))
 
@@ -187,7 +187,7 @@ typedef struct {
     int16_t v[13];
 } dv_kit_t;
 /* the accent per kit: + (x / 16384) per accent step (75: +4 dB at full, as Felucca's own) */
-static const uint8_t DV_KIT_ACC[DV_NKIT] = {120, 45, 100, 40, 40, 80, 60, 70, 100, 100};
+static const uint8_t DV_KIT_ACC[DV_NKIT] = {120, 45, 100, 40, 40, 80, 60, 70, 100, 100, 100};
 static const dv_kit_t DV_KIT[DV_NKIT][DV_NLANE] = {
     {   /* 80 */
         /* deep sine, a small drop, long decay */
@@ -341,16 +341,16 @@ static const dv_kit_t DV_KIT[DV_NKIT][DV_NLANE] = {
         {DVT_HATC, 45, 1100, 40, 7000, {1950, 5120, 2060, 2042, 9000, 32767, 0, 3, 0, 0, 0, 0, 0}},
         /* tau 60 ms */
         {DVT_HATO, 63, 1100, 140, 8500, {1950, 5120, 2000, 2042, 3000, 32767, 0, 3, 0, 0, 0, 0, 0}},
-        /* a low 808 tom 100 Hz, bent, tau 0.2 s */
-        {DVT_TOM, 53, 740, 300, 2640, {60, 250, 1300, 800, 0, 6000, 0, 0, 0, 0, 0, 0, 0}},
-        /* 80's rim: 455 + 1667 Hz into a hard clip */
-        {DVT_RIM, 32, 1113, 12, 4599, {360, 12000, 30000, 32000, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
+        /* SNR 2 (on TOM's keys, tuned by them): a fat snare, 175 Hz body, a warm longer noise tail */
+        {DVT_SNARE, 40, 852, 330, 2500, {150, 0, 100, 70, 20000, 18000, 1500, 6000, 30, 6000, 26000, 0, 1828}},
+        /* CLAP 2 (on RIM's key): a tight bright snap, two close claps */
+        {DVT_CLAP, 48, 1500, 120, 14000, {0, 4096, 1900, 3000, 1500, 30000, 30, 200, 2, 0, 0, 0, 0}},
         /* 80's bell (the 808 cowbell): squares 540 / 800 Hz */
         {DVT_BELL, 50, 1161, 252, 2697, {109, 129, 3413, 30000, 45, 0, 0, 0, 0, 0, 0, 0, 0}},
     },
     {   /* BOOM (DEAF): a round dusty kick, a fat snare, a dry clap, soft hats */
         /* 58 Hz round kick, a short drop, tau 90 ms */
-        {DVT_PUNCH, 60, 546, 230, 2900, {50, 180, 60, 12000, 5000, 1300, 3000, 9000, 12, 0, 0, 0, 0}},
+        {DVT_PUNCH, 58, 550, 190, 3000, {90, 110, 150, 14000, 6000, 1500, 7000, 12000, 0, 0, 0, 0, 0}},
         /* 185 Hz body shell, noise 2.5 .. 6 kHz, tau 50 ms */
         {DVT_SNARE, 40, 860, 210, 3680, {150, 0, 100, 60, 20000, 16000, 1500, 6000, 30, 3000, 22000, 0, 1828}},
         /* a dry clap: band 1.1 kHz, 3 teeth, a short tail */
@@ -364,6 +364,24 @@ static const dv_kit_t DV_KIT[DV_NKIT][DV_NLANE] = {
         {DVT_RIM, 32, 1441, 13, 8636, {304, 26000, 1000, 4096, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
         /* a ride: 10's cymbal, shorter */
         {DVT_CYM, 53, 1014, 1200, 10841, {1766, 3413, 1729, 3413, 16384, 20000, 60, 19661, 0, 2, 0, 0, 0}},
+    },
+    {   /* TRAP2 (DEAF): a tighter 808, a short rimshot snare and a big clap, with a snappy snare and a dry clap beside them */
+        /* 52 Hz, a harder click, tau 0.14 s */
+        {DVT_PUNCH, 64, 515, 400, 2200, {60, 200, 110, 20000, 9000, 1444, 5000, 12000, 0, 0, 0, 0, 0}},
+        /* a rimshot snare: 240 Hz, high noise, a hard spike, tau 20 ms */
+        {DVT_SNARE, 40, 938, 120, 5200, {200, 0, 100, 40, 20000, 14000, 1900, 5500, 20, 20000, 30000, 12000, 1900}},
+        /* a big clap: 6 teeth, a long tail */
+        {DVT_CLAP, 48, 1330, 600, 9000, {0, 4800, 1700, 3500, 7000, 30000, 45, 300, 6, 0, 0, 0, 0}},
+        /* a ticking closed hat, tau 3 ms */
+        {DVT_HATC, 45, 1100, 30, 7000, {1950, 5120, 2060, 2042, 9000, 32767, 0, 3, 0, 0, 0, 0, 0}},
+        /* an open hat, tau 100 ms */
+        {DVT_HATO, 63, 1100, 200, 8500, {1950, 5120, 2000, 2042, 3000, 32767, 0, 3, 0, 0, 0, 0, 0}},
+        /* SNR 2: a snappy snare, 215 Hz, a short warm tail */
+        {DVT_SNARE, 40, 905, 150, 5520, {170, 0, 100, 45, 20000, 13000, 1650, 6000, 25, 10000, 28000, 4000, 1850}},
+        /* CLAP 2: a dry clap, two very close hits */
+        {DVT_CLAP, 48, 1300, 160, 15300, {0, 4096, 1700, 2500, 2000, 30000, 40, 260, 2, 0, 0, 0, 0}},
+        /* 80's bell (the 808 cowbell) */
+        {DVT_BELL, 50, 1161, 252, 2697, {109, 129, 3413, 30000, 45, 0, 0, 0, 0, 0, 0, 0, 0}},
     },
 };
 

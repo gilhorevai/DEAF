@@ -302,6 +302,8 @@ if [ -f build/gen/felucca_tables.h ]; then
     run "CHRD CORAL: CoralFlower's chord engine on the keys, releases end what they started" "$OUT/coral_mode_test"
     $CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/coral_rec_test" tests/coral_rec_test.c -lm
     run "CHRD CORAL recorded: whole chords in a step, the bass the keys had, STEP REC, VOICING, first-start sounds" "$OUT/coral_rec_test"
+    $CC -O1 -w -Itests -Ibuild/gen -Ifirmware/src -o "$OUT/pump_test" tests/pump_test.c -lm
+    run "PUMP: the kick ducks the other parts (depth, release, velocity), OFF changes nothing, a ghost kick pumps" "$OUT/pump_test"
     $CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/repeat_test" tests/repeat_test.c -lm
     run "REPEAT: a held drum key in time (rates, swing, late and early presses), ARP held or tapped, recording, projects" "$OUT/repeat_test"
     $CC -w -Ibuild/gen -Ifirmware/src -o "$OUT/loop_test" tests/loop_test.c -lm
