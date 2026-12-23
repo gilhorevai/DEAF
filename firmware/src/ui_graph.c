@@ -204,8 +204,13 @@ static void graph_roll(const track_t *t, uint16_t c)
         int32_t n = (int32_t)proll.lo + PR_ROWS - 1 - r, y = PR_Y0 + r * PR_RH;
         uint32_t pc = (uint32_t)n % 12u;
         int in = mask == 0xFFFu ? !KEY_BLACK[pc] : (int)((mask >> ((uint32_t)(n - t->p[P_ROOT] + 120) % 12u)) & 1u);
-        if (in)
-            cv_rect(PR_X0, y, gw, PR_RH, T_LANE);
+        if (in) {                                    /* DEAF: the beats alternate, as the drum grid's pad banks */
+            uint32_t g;
+            for (g = 0; g * 4u < ncol; g++) {
+                int32_t w = (int32_t)(ncol - g * 4u < 4u ? ncol - g * 4u : 4u) * PR_CW + (g * 4u + 4u >= ncol ? 1 : 0);
+                cv_rect(PR_X0 + (int32_t)g * 4 * PR_CW, y, w, PR_RH, g & 1u ? T_RAISE : T_LANE);
+            }
+        }
         if ((held >> r) & 1u)
             cv_rect(PR_KX, y, 9, PR_RH - 1, T_ACCENT);
         else

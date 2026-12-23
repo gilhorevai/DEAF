@@ -4,6 +4,7 @@
 
 New:
 
+- The piano roll shades its beats alternately, as the drum grid does.
 - The drum grid draws each beat as a pad bank: a rounded panel under its four steps, so the bar and the backbeat read at a glance.
 - HUMANIZE and CHOKE (MENU > DEAF). HUMANIZE 10..100 % loosens the steps: each plays late by up to 1/8 of a step (never early, so the beat stays) and a little off in velocity. CHOKE: HATS (as before: a closed hat cuts the open one), OFF, or HATS+SNR (a clap and a snare cut each other off). Both are saved with the settings, not in a project, so no saved project changes and older settings load as OFF / HATS.
 - Chord loop from HOME. On a chord track's HOME, press REC and play: stopped, it counts one bar in first; playing, it starts on the next bar. Press REC again and the loop closes on the nearest bar and plays on, up to 4 bars on 1/16 steps or 8 on 1/8. PLAY (stop) closes it too. A new loop replaces the track's pattern; hold SAVE to get the old one back.
