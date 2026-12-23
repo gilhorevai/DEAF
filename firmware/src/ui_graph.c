@@ -286,14 +286,19 @@ static void graph_grid(const track_t *t, uint16_t c)
             GFX_HOOK_ALIGN(0, y, 0, y + 14, AL_V, "drum lane mute icon centred up/down");
             cv_icon_in(27, y, 0, 14, 12, ICON_MUTE, T_DIM, row);
         }
+        for (i = 0; i < 16u && base + i < len; i += 4u) {   /* DEAF: each beat a pad bank, a panel under its four steps */
+            uint32_t w = len - (base + i) < 4u ? len - (base + i) : 4u;
+            cv_rrect(39 + (int32_t)i * 12, y + 1, (int32_t)w * 12 - 1, 12, 3, sel ? T_SURF : T_LANE, row);
+        }
         for (i = 0; i < 16u && base + i < len; i++) {
             const step_t *st = &seq_steps(t)[base + i];
             uint32_t b = 1u << l;
             int32_t x = 40 + (int32_t)i * 12;
+            uint16_t pb = sel ? T_SURF : T_LANE;
             if ((step_lanes(st) & b) && step_ratchet(st) > 1u && (step_rat_lanes(st) & b))
                 pr_split(x, y + 2, 10, 10, (step_accents(st) & b) ? ac : hc, step_ratchet(st));
             else if (step_lanes(st) & b)
-                cv_rrect(x, y + 2, 10, 10, 2, (step_accents(st) & b) ? ac : hc, row);
+                cv_rrect(x, y + 2, 10, 10, 2, (step_accents(st) & b) ? ac : hc, pb);
             else
                 cv_rect(x + 4, y + 6, 2, 2, i % 4u == 0u || sel ? T_MID : T_DIM);
             if (sel && base + i == ui.cursor)          /* the cursor: a 1 px frame */
