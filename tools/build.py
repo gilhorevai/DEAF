@@ -109,6 +109,7 @@ def generate():
             [tools / "gen_ui_palettes.py", GEN / "ui_palettes.h"],
             [tools / "gen_deaf_logo.py", GEN / "deaf_logo.h"],          # DEAF: the splash logo (firmware/src/hud.c)
             [tools / "gen_deaf_fx.py", GEN / "deaf_fx.h"],              # DEAF: the RANGE FX sprites (firmware/src/hud_fx.c)
+            [tools / "gen_kicks.py", GEN / "deaf_kicks.h"],             # DEAF: the DRUM engine's real kicks (drum_voice.c)
             [tools / "gen_tables.py", GEN / "felucca_tables.h"],
             [tools / "gen_fm6_patches.py", GEN / "felucca_fm6.h"],
             [tools / "gen_samples.py", GEN / "felucca_samples.h"],

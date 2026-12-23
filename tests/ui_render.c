@@ -803,7 +803,7 @@ enum { S_HOME, S_HOME_IDLE, S_MESSAGE, S_MESSAGE_KEY, S_MESSAGE_NOFILE, S_PRESET
        S_DETAIL, S_DETAIL_PLAYING, S_DETAIL_REST, S_DETAIL_DRUM, S_ROLL_MARKS, S_DRUM_MARKS, S_HELP_DETAIL,
        S_DETAIL_COND, S_DETAIL_FILL, S_AUTO_COND, S_GLO_FILL, S_SEQ_EUCLID, S_SEQ_EUCLID_DRUM, S_SEQ_EUCLID_64,
        S_MENU_SELECT, S_PROJECT_ERASE, S_CONFIRM_ERASE_PROJ, S_TOOLS_CLEAN, S_CONFIRM_CLEAN,
-       S_MENU_MIDI_TRACK, S_MENU_MIDI_TCH_UNUSED, S_MENU_MIDI_AUTO, S_HOME_TRACKS_MIDI, S_MIXER_MIDI, S_EDIT_PHASE_FOLD, S_STEP_REC, S_LIVE_REC, S_HOME_DECK, S_HOME_DECK_STOPPED, S_MENU_FEEL, S_CONFIRM_FEEL, S_COUNT };
+       S_MENU_MIDI_TRACK, S_MENU_MIDI_TCH_UNUSED, S_MENU_MIDI_AUTO, S_HOME_TRACKS_MIDI, S_MIXER_MIDI, S_EDIT_PHASE_FOLD, S_STEP_REC, S_LIVE_REC, S_HOME_DECK, S_HOME_DECK_STOPPED, S_MENU_FEEL, S_CONFIRM_FEEL, S_HOME_DECK_FRESH, S_COUNT };
 static const char *const S_NAME[S_COUNT] = {"home", "home_idle", "message", "message_key", "message_nofile", "presets", "presets_nofav", "user",
     "phrases", "project", "tools", "song_empty", "song", "step", "auto_steps", "auto_add_chance", "automation", "drum",
     "drum_hand", "drum_cym", "mixer", "mixer_from_home", "mixer_pan", "env", "env_dest", "lfo", "mod", "fx", "slicer", "dly", "scl", "chord", "chord_wide", "chord_off", "chord_kit", "arp",
@@ -834,7 +834,7 @@ static const char *const S_NAME[S_COUNT] = {"home", "home_idle", "message", "mes
     "detail_cond", "detail_fill", "auto_cond", "layer_glo_fill", "layer_seq_euclid", "layer_seq_euclid_drum",
     "layer_seq_euclid_64",
     "menu_select", "project_erase", "confirm_erase_project", "tools_clean", "confirm_clean",
-    "menu_midi_track", "menu_midi_channels_unused", "menu_midi_auto_select", "home_tracks_midi", "mixer_midi", "edit_phase_fold", "step_rec", "live_rec", "home_deck", "home_deck_stopped", "menu_feel", "confirm_feel"};
+    "menu_midi_track", "menu_midi_channels_unused", "menu_midi_auto_select", "home_tracks_midi", "mixer_midi", "edit_phase_fold", "step_rec", "live_rec", "home_deck", "home_deck_stopped", "menu_feel", "confirm_feel", "home_deck_fresh"};
 
 /* the STEP page's piano roll (ui_graph.c graph_roll) on track 1, stopped unless said: an empty pattern; ACID in
  * A minor; POLY chords (Am7 F C G, tied); a line with ties, slides and accents in C major; LEN 32 on its second
@@ -1187,6 +1187,21 @@ static void setup(int s)
     /* DEAF: HOME > DECK (four pads: playing, stopped), MENU > FEEL (BOOM BAP selected), its dialog */
     case S_HOME_DECK: tracks_scene(1); ui_home_view = HV_DECK; song.g[G_SWING] = 40; pump_depth_c = 3; trk[2].p[P_MUTE] = 1; break;
     case S_HOME_DECK_STOPPED: tracks_scene(0); ui_home_view = HV_DECK; break;
+    case S_HOME_DECK_FRESH: { uint32_t i;                /* a fresh start, as project.c's deaf_first_sounds leaves it */
+        tracks_scene(0);
+        for (i = 0; i < NTRK; i++) {                     /* (the scene's steps, mute and meters are not a fresh start's) */
+            memset(trk[i].step, 0, sizeof trk[i].step);
+            trk[i].p[P_MUTE] = 0, trk[i].p[P_SLEN] = 16, trk[i].peak = 0;
+        }
+        deaf_sound_named(&trk[0], ENGI_FM6, "DUSTY EP");
+        deaf_sound_named(&trk[1], 0, "808 BASS");
+        deaf_sound_named(&trk[2], ENGI_DRUM, "TRAP KIT");
+        if (ENG_DRUM.presets[trk[2].preset].pat && ENG_DRUM.presets[trk[2].preset].pat <= NPATTERNS)
+            pat_load(&trk[2], (uint32_t)ENG_DRUM.presets[trk[2].preset].pat - 1u);
+        trk[0].p[P_CHRD] = CH_CORAL, trk[0].p[P_VOIC] = VC_BASS;
+        song.sel = 2, song.g[G_BPM] = 140, song.g[G_SWING] = 0, pump_depth_c = 0;
+        ui_home_view = HV_DECK;
+        break; }
     case S_MENU_FEEL: ui.menu = 1; ui.menu_sel = MI_FEEL1; break;
     case S_CONFIRM_FEEL: confirm_open(CF_FEEL, 0); break;
     case S_HOME_LEVELS: tracks_scene(1); ui_home_view = HV_LEVELS; trk[1].p[P_LEVEL] = 90; ui.hot_col = 1; ui.hot_t = 30; break;

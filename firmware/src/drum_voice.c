@@ -1,5 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-only
  * Copyright (C) 2026 Leo Kuroshita (@kurogedelic), Hügelton Instruments */
+#include "deaf_kicks.h"                          /* generated: tools/gen_kicks.py */
+
 /* Drum voices: lean fixed-point drums for a kit of 8 lanes. Felucca's own design, voiced by ear.
  *
  * Every tuned part is a damped sine (a phase accumulator, the SINE table, a decaying envelope): exact
@@ -76,7 +78,9 @@ enum {
 };
 /* a lane of a model kit as a type: the kit (1..DV_NKIT) in the high 4 bits, the lane in the low 3 (Felucca's own
  * types: 0 above). Its run (the DVT_* it plays through) is the kit's (DV_KIT) */
-#define DV_NKIT 11                                       /* (1.5.6, #216: DEEP TIGHT PERC after 77) */
+#define DV_NKIT 15                                       /* (1.5.6, #216: DEEP TIGHT PERC after 77; DEAF: TRAP BOOM TRAP2, then
+                                                          * the four real kicks' (KICK CLEAN BUZZ DAMP OLD on any kit: eng_drum.c) */
+#define DV_KICKKIT 12                                    /* the first of them (the kit number, 1..DV_NKIT) */
 #define DV_KITOF(t) ((uint32_t)(t) >> 4)
 #define DV_KTYPE(kit, lane) ((uint8_t)(((kit) << 4) | (lane)))
 
@@ -99,9 +103,8 @@ typedef struct {                                         /* coefficients (dv_set
                                                           * tooth spacing (samples), teeth */
     uint8_t type, mrow;                                  /* mrow: the metal source's ratios (DV_METAL_R) */
     int16_t metal;                                       /* the metal source's pitch (p16) for this lane */
-    int32_t ng, gr_inc, gr_mask;                         /* kick: a noise click's level (Q15, 0: none; hp: its decay),
-                                                          * the grit's sample hold (Q16 per sample, 0: none) and its
-                                                          * quantiser mask (DEAF: SP-1200 style crush) */
+    uint32_t smp_off, smp_len;                           /* kick: a real kick's bytes in DEAF_KICK_DATA (0 length: the synth) */
+    int32_t smp_inc;                                     /* .. its step per sample, Q16 (22.05 kHz at FS; TUNE moves it) */
 } dv_coef_t;
 
 typedef struct {
@@ -187,10 +190,25 @@ typedef struct {
     uint8_t run, oct16;
     int16_t p16;
     uint16_t tau0, gain;
-    int16_t v[13];
+    int16_t v[14];                                       /* v13: a real kick (1..DEAF_KICK_N), the run's own numbers otherwise */
 } dv_kit_t;
 /* the accent per kit: + (x / 16384) per accent step (75: +4 dB at full, as Felucca's own) */
-static const uint8_t DV_KIT_ACC[DV_NKIT] = {120, 45, 100, 40, 40, 80, 60, 70, 100, 100, 100};
+static const uint8_t DV_KIT_ACC[DV_NKIT] = {120, 45, 100, 40, 40, 80, 60, 70, 100, 100, 100, 100, 100, 100, 100};
+/* BOOM's lanes 2..8 (the real kicks' kits play them too: only their kick is used) */
+#define BOOM_REST \
+        /* 185 Hz body shell, noise 2.5 .. 6 kHz, tau 50 ms */ \
+        {DVT_SNARE, 40, 860, 210, 3680, {150, 0, 100, 60, 20000, 16000, 1500, 6000, 30, 3000, 22000, 0, 1828}}, \
+        /* a dry clap: band 1.1 kHz, 3 teeth, a short tail */ \
+        {DVT_CLAP, 48, 1350, 250, 14500, {0, 4096, 1678, 1500, 2500, 30000, 35, 400, 3, 0, 0, 0, 0}}, \
+        /* 66's noise hat: a narrow band at 8 kHz, soft */ \
+        {DVT_HATC, 45, 1900, 70, 8800, {1880, 1024, 1850, 2042, 0, 0, 7000, 3, 6, 0, 0, 0, 0}}, \
+        {DVT_HATO, 63, 1900, 190, 6300, {1880, 1024, 1850, 2042, 0, 0, 7000, 3, 6, 0, 0, 0, 0}}, \
+        /* a mid tom 110 Hz, tau 0.1 s */ \
+        {DVT_TOM, 53, 785, 220, 4055, {8, 100, 1302, 1200, 0, 0, 0, 0, 0, 0, 0, 0, 0}}, \
+        /* 66's rim: 1.5 kHz */ \
+        {DVT_RIM, 32, 1441, 13, 8636, {304, 26000, 1000, 4096, 0, 0, 0, 0, 0, 0, 0, 0, 0}}, \
+        /* a ride: 10's cymbal, shorter */ \
+        {DVT_CYM, 53, 1014, 1200, 10841, {1766, 3413, 1729, 3413, 16384, 20000, 60, 19661, 0, 2, 0, 0, 0}},
 static const dv_kit_t DV_KIT[DV_NKIT][DV_NLANE] = {
     {   /* 80 */
         /* deep sine, a small drop, long decay */
@@ -351,23 +369,10 @@ static const dv_kit_t DV_KIT[DV_NKIT][DV_NLANE] = {
         /* 80's bell (the 808 cowbell): squares 540 / 800 Hz */
         {DVT_BELL, 50, 1161, 252, 2697, {109, 129, 3413, 30000, 45, 0, 0, 0, 0, 0, 0, 0, 0}},
     },
-    {   /* BOOM (DEAF): a punchy gritty kick, a fat snare, a dry clap, soft hats */
-        /* a boom-bap kick as an early sampler plays one (measured against LinnDrum, MRK-2, TR-505 and a studio kick):
-         * 62 Hz dropping from 120, a 14 ms beater of noise, 26 kHz / 10-bit grit, no clipping, tau 0.14 s to -40 dB */
-        {DVT_PUNCH, 62, 574, 70, 5600, {200, 40, 380, 9000, 5000, 0, 0, 6000, 0, 0, 32000, 14000, 842}},
-        /* 185 Hz body shell, noise 2.5 .. 6 kHz, tau 50 ms */
-        {DVT_SNARE, 40, 860, 210, 3680, {150, 0, 100, 60, 20000, 16000, 1500, 6000, 30, 3000, 22000, 0, 1828}},
-        /* a dry clap: band 1.1 kHz, 3 teeth, a short tail */
-        {DVT_CLAP, 48, 1350, 250, 14500, {0, 4096, 1678, 1500, 2500, 30000, 35, 400, 3, 0, 0, 0, 0}},
-        /* 66's noise hat: a narrow band at 8 kHz, soft */
-        {DVT_HATC, 45, 1900, 70, 8800, {1880, 1024, 1850, 2042, 0, 0, 7000, 3, 6, 0, 0, 0, 0}},
-        {DVT_HATO, 63, 1900, 190, 6300, {1880, 1024, 1850, 2042, 0, 0, 7000, 3, 6, 0, 0, 0, 0}},
-        /* a mid tom 110 Hz, tau 0.1 s */
-        {DVT_TOM, 53, 785, 220, 4055, {8, 100, 1302, 1200, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
-        /* 66's rim: 1.5 kHz */
-        {DVT_RIM, 32, 1441, 13, 8636, {304, 26000, 1000, 4096, 0, 0, 0, 0, 0, 0, 0, 0, 0}},
-        /* a ride: 10's cymbal, shorter */
-        {DVT_CYM, 53, 1014, 1200, 10841, {1766, 3413, 1729, 3413, 16384, 20000, 60, 19661, 0, 2, 0, 0, 0}},
+    {   /* BOOM (DEAF): a real boom-bap kick (a recording), a fat snare, a dry clap, soft hats */
+        /* a real kick: Karoryfer's 20 inch, close-miked and dry (CC0, assets/kicks-cc0/CREDITS.txt), v13 = 1 (CLEAN) */
+        {DVT_PUNCH, 96, 574, 2000, 6500, {0, 0, 0, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 0, 1}},
+        BOOM_REST
     },
     {   /* TRAP2 (DEAF): a tighter 808, a short rimshot snare and a big clap, with a snappy snare and a dry clap beside them */
         /* 52 Hz, a harder click, tau 0.14 s */
@@ -386,6 +391,22 @@ static const dv_kit_t DV_KIT[DV_NKIT][DV_NLANE] = {
         {DVT_CLAP, 48, 1300, 160, 15300, {0, 4096, 1700, 2500, 2000, 30000, 40, 260, 2, 0, 0, 0, 0}},
         /* 80's bell (the 808 cowbell) */
         {DVT_BELL, 50, 1161, 252, 2697, {109, 129, 3413, 30000, 45, 0, 0, 0, 0, 0, 0, 0, 0}},
+    },
+    {   /* KICK CLEAN: a real kick on any kit (KICK in eng_drum.c); the other lanes are BOOM's, never played through it */
+        {DVT_PUNCH, 96, 574, 2000, 6500, {0, 0, 0, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 0, 1}},
+        BOOM_REST
+    },
+    {   /* KICK BUZZ: a real kick on any kit (KICK in eng_drum.c); the other lanes are BOOM's, never played through it */
+        {DVT_PUNCH, 96, 590, 2000, 6500, {0, 0, 0, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 0, 2}},
+        BOOM_REST
+    },
+    {   /* KICK DAMP: a real kick on any kit (KICK in eng_drum.c); the other lanes are BOOM's, never played through it */
+        {DVT_PUNCH, 96, 574, 400, 7000, {0, 0, 0, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 0, 3}},
+        BOOM_REST
+    },
+    {   /* KICK OLD: a real kick on any kit (KICK in eng_drum.c); the other lanes are BOOM's, never played through it */
+        {DVT_PUNCH, 96, 574, 2000, 5460, {0, 0, 0, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 0, 4}},
+        BOOM_REST
     },
 };
 
@@ -612,14 +633,15 @@ static void dv_setup_kit(dv_coef_t *c, const dv_param_t *p)
             c->g[2] = v[6] + ((v[6] * acc) >> 8);
         }
         dv_drive(&c->g[3], &c->g[4], v[7] * ((int32_t)x + 64) / 128);
-        if (v[10]) {                                     /* a beater: a burst of noise, v11 us long (tau) */
-            c->ng = v[10] + ((v[10] * acc) >> 8);
-            c->hp = (int32_t)dv_k((uint32_t)v[11]);
-        }
-        if (v[12] >> 4) {                                /* grit: held at (v12 >> 4) x 500 Hz, quantised to v12 & 15
-                                                          * bits (0: not): the SP-1200 is 26040 Hz, 12 bits */
-            c->gr_inc = (int32_t)((((uint32_t)v[12] >> 4) * 500u << 16) / FS);
-            c->gr_mask = (v[12] & 15) ? ~((1 << (16 - (v[12] & 15))) - 1) : -1;
+        if (v[13]) {                                     /* a real kick: v13 - 1 of DEAF_KICK_DATA, played at TUNE's ratio */
+            uint32_t id = (uint32_t)(v[13] - 1) % DEAF_KICK_N;
+            uint32_t m = dv_exp2((uint32_t)(4096 + dp * 4096 / 192));   /* 2 x the ratio, Q16 (TUNE: +-1 octave) */
+            c->smp_off = DEAF_KICK_OFF[id];
+            c->smp_len = DEAF_KICK_OFF[id + 1u] - c->smp_off;
+            c->smp_inc = (int32_t)((((DEAF_KICK_RATE << 16) / FS) >> 1) * (m >> 8) >> 8);
+            c->hp = tn <= 64u ? 1500 + (int32_t)((tn * tn * (32768u - 1500u)) >> 12) : 3000;   /* TONE: below 64 a low-pass
+                                                          * (64: none), above it the highs lifted (a one-pole shelf) */
+            c->g[2] = tn <= 64u ? 0 : 32768 + (int32_t)(tn - 64u) * 512;
         }
         break;
     }
@@ -761,8 +783,50 @@ static inline void dv_slow(int32_t *q, uint32_t kb, int32_t *a, int32_t *d)
 #define DV_NOISE(v) ((int32_t)noise32(&(v)->rng) >> 16)  /* white, Q15 */
 #define DV_QUIET (1 << 16)                               /* Q30: -84 dB */
 
+/* mu-law (G.711) to 16 bits */
+static inline int32_t dv_ulaw(uint32_t b)
+{
+    uint32_t u = ~b & 0xFFu, e = (u >> 4) & 7u;
+    int32_t mag = (int32_t)((((u & 15u) << 3) + 0x84u) << e) - 0x84;
+    return u & 0x80u ? -mag : mag;
+}
+
+/* a real kick: the recording at its rate x TUNE's ratio, linear between its samples, under the main decay (DECAY: the
+ * tail's fade, long by design) and the kick's drive; ends when the recording does */
+static __attribute__((noinline)) void dv_kick_smp(const dv_coef_t *c, dv_voice_t *v, int32_t *y, uint32_t n)
+{
+    uint32_t i, pos = v->ph[0];
+    int32_t a, d, live = 1, lp = v->s[1];
+    dv_slow(&v->q[0], c->kb[0], &a, &d);
+    for (i = 0; i < n; i++) {
+        uint32_t i0 = pos >> 16;
+        int32_t s = 0, x;
+        if (i0 + 1u < c->smp_len) {
+            int32_t s0 = dv_ulaw(DEAF_KICK_DATA[c->smp_off + i0]), s1 = dv_ulaw(DEAF_KICK_DATA[c->smp_off + i0 + 1u]);
+            s = s0 + (((s1 - s0) * (int32_t)(pos & 0xFFFFu)) >> 16);
+            pos += (uint32_t)c->smp_inc;
+        } else
+            live = 0;
+        a += d;
+        if (c->hp < 32768) {                             /* TONE */
+            lp += ((s - lp) * c->hp) >> 15;
+            s = lp + (((s - lp) * c->g[2]) >> 15);
+        } else
+            lp = s;
+        x = (s * (a >> 5)) >> 15;                        /* (a: Q20) */
+        y[i] = (softclip((x * c->g[3]) >> 12) * c->g[4]) >> 15;
+    }
+    v->s[1] = lp;
+    v->ph[0] = pos;
+    v->live = live && v->q[0] > DV_QUIET;
+}
+
 static __attribute__((noinline)) void dv_kick_run(const dv_coef_t *c, dv_voice_t *v, int32_t *y, uint32_t n)
 {
+    if (c->smp_len) {
+        dv_kick_smp(c, v, y, n);
+        return;
+    }
     uint32_t i, ph = v->ph[0], cph = v->ph[1], wph = v->ph[2], p1 = v->e[0], p2 = v->e[1], cn = v->n, r = v->e[2];
     uint32_t k2 = v->cnt ? 32768u : c->k[1], s1 = c->span[0] >> 16, s2 = c->span[1] >> 16;
     int32_t a, d;
@@ -785,21 +849,7 @@ static __attribute__((noinline)) void dv_kick_run(const dv_coef_t *c, dv_voice_t
             wph += c->inc[2];
             cn--;
         }
-        if (c->ng) {                                     /* the beater: low-passed noise under a fast decay */
-            int32_t nz = DV_NOISE(v);
-            v->s[1] += (nz - v->s[1]) >> 2;                    /* ~2.3 kHz */
-            x += (((v->s[1] * (v->s[0] >> 1)) >> 15) * c->ng) >> 15;
-            v->s[0] = (int32_t)(((uint32_t)v->s[0] * (uint32_t)c->hp) >> 15);
-        }
         y[i] = (softclip((x * c->g[3]) >> 12) * c->g[4]) >> 15;
-        if (c->gr_inc) {                                 /* grit: a sample hold and a quantiser, as an early sampler */
-            v->s[2] += c->gr_inc;
-            if (v->s[2] >= 65536) {
-                v->s[2] -= 65536;
-                v->s[3] = y[i] & c->gr_mask;
-            }
-            y[i] = v->s[3];
-        }
     }
     v->ph[0] = ph, v->ph[1] = cph, v->ph[2] = wph, v->e[0] = p1, v->e[1] = p2, v->e[2] = r, v->n = (uint16_t)cn;
     v->live = v->q[0] > DV_QUIET;
@@ -996,7 +1046,6 @@ static void dv_strike(const dv_coef_t *c, dv_voice_t *v)
         v->cnt = c->hold;
         v->n = c->click;
         v->e[2] = c->k[2] ? 65536u : 0;                  /* the rise, if any */
-        v->s[0] = 65536;                                 /* the beater's envelope */
         break;
     case DVT_CLAP:
         v->q[0] = 0;

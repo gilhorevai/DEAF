@@ -220,7 +220,7 @@ static int kits(void)
     track_t *t;
     int32_t s;
     static int32_t kbuf[2 * CTL];
-    ok = DK_DEEP == 9 && DK_TIGHT == 10 && DK_PERC == 11 && DK_COUNT == 15 && DV_NKIT == 11 && d->max == DK_TRAP2 &&   /* (DEAF: TRAP BOOM TRAP2 12, 13, 14) */
+    ok = DK_DEEP == 9 && DK_TIGHT == 10 && DK_PERC == 11 && DK_COUNT == 15 && DV_NKIT == 15 && d->max == DK_TRAP2 &&   /* (DEAF: TRAP BOOM TRAP2 12, 13, 14) */
          str_eq(d->names[DK_DEEP], "DEEP") && str_eq(d->names[DK_TIGHT], "TIGHT") && str_eq(d->names[DK_PERC], "PERC");
     for (k = 0; k < 3u; k++)
         for (l = 0; l < DV_NLANE; l++) {

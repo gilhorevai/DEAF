@@ -565,76 +565,79 @@ static void kick_speaker(void)
     fails += bad != 0;
 }
 
-/* the BOOM kit's kick as a boom-bap kick (measured against LinnDrum, MRK-2, TR-505 and a studio kick: tools/ and
- * CHANGELOG): a clean body, not a clipped square (the earlier one was: 70 % of the first 100 ms at the rails), short,
- * a beater of noise on the front and the sampler's grit; the two extras (the beater: c.ng, the grit: c.gr_inc) each
- * change the hit and nothing else when off, and a small speaker still hears it */
-static void boom_kick(void)
+/* the real kicks (assets/kicks-cc0, CC0; KICK CLEAN BUZZ DAMP OLD, BOOM's own is CLEAN): the DRUM engine plays each
+ * recording as it is: the render against the 22.05 kHz WAV it was made from (resampled to FS linearly, the best-fit gain
+ * taken out) differs by at most -16 dB (8-bit mu-law, the interpolation, DECAY's slow fade), has no clipped top, and a
+ * small speaker hears it (above 150 Hz: at least -20 dB); TONE 64 leaves it as it is; KICK picks them on any kit */
+static void real_kicks(void)
 {
-    static dv_coef_t c;
-    static dv_voice_t v;
-    static float y[3][FS / 2];
-    dv_param_t p;
-    uint32_t m, i, k, flat = 0, runs = 0, bad = 0;
-    double c150, a150, a1500[3], pk = 0;
-    char why[200] = "";
-    dv_default(&p, DV_KTYPE(10, 0));
-    for (m = 0; m < 3u; m++) {                           /* 0: as designed, 1: no beater, 2: no grit */
-        int32_t o[CTL];
-        dv_setup(&c, &p);
-        if (m == 1u)
-            c.ng = 0;
-        if (m == 2u)
-            c.gr_inc = 0;
-        dv_init(&v, c.type);
-        dv_trigger(&v);
-        for (i = 0; i < FS / 2u; i += CTL) {
-            dv_run(&c, &v, 0, o, CTL);
-            for (k = 0; k < CTL; k++)
-                y[m][i + k] = o[k] / 32768.0f;
+    static const char *const NAME[4] = {"CLEAN", "BUZZ", "DAMP", "OLD"};
+    static int16_t src[FS];
+    uint32_t i, k, bad = 0;
+    for (k = 0; k < 4u; k++) {
+        char path[128], why[200] = "";
+        uint32_t n = 0, flat = 0;
+        double dot = 0, ee = 0, ss = 0, g, err, c150, a150;
+        FILE *f;
+        dv_param_t p;
+        snprintf(path, sizeof path, "assets/kicks-cc0/%s.wav", NAME[k]);
+        f = fopen(path, "rb");
+        if (!f) {
+            printf("drum_test: real kick %s: FAIL (cannot open %s; run from the repository root)\n", NAME[k], path);
+            bad++;
+            continue;
         }
-        for (i = 0; i < FS / 2u; i++)
-            if (fabs(y[m][i]) > pk && m == 0)
-                pk = fabs(y[m][i]);
+        fseek(f, 44, SEEK_SET);                         /* (a canonical 16-bit mono header, tools/prep_kicks.py) */
+        n = (uint32_t)fread(src, 2, FS, f);
+        fclose(f);
+        dv_default(&p, DV_KTYPE(DV_KICKKIT + k, 0));
+        render(&p, FS, 0, &B);
+        for (i = 0; i < n * 2u - 2u && i < B.n; i++) {  /* the recording at FS: a sample between its neighbours */
+            double s0 = src[i / 2u], s1 = src[i / 2u + 1u], r = (i & 1u ? (s0 + s1) / 2 : s0) / 32768.0;
+            dot += r * B.y[i], ss += r * r;
+        }
+        g = dot / ss;
+        for (i = 0, err = 0; i < n * 2u - 2u && i < B.n; i++) {
+            double s0 = src[i / 2u], s1 = src[i / 2u + 1u], r = (i & 1u ? (s0 + s1) / 2 : s0) / 32768.0;
+            ee += (B.y[i] - g * r) * (B.y[i] - g * r);
+        }
+        err = 10 * log10(ee / (g * g * ss));
+        for (i = 0; i < FS / 10u; i++)
+            flat += fabs(B.y[i]) > 0.9 * (double)B.peak / 32768.0;
+        spectrum(&B, 0, 1 << 14, 150, &c150, &a150);
+        if (err > -16)
+            snprintf(why + strlen(why), sizeof why - strlen(why), " %.1f dB from the recording (at most -16);", err);
+        if ((double)flat / (FS / 10u) > 0.05)
+            snprintf(why + strlen(why), sizeof why - strlen(why), " %.0f %% flat at the top;", 100.0 * flat / (FS / 10u));
+        if (a150 < -20)
+            snprintf(why + strlen(why), sizeof why - strlen(why), " above 150 Hz %.1f dB (at least -20);", a150);
+        printf("drum_test: real kick %s: %.1f dB from its recording, above 150 Hz %.1f dB, %.0f %% flat at the top: %s%s\n", NAME[k],
+               err, a150, 100.0 * flat / (FS / 10u), why[0] ? "FAIL" : "ok", why);
+        bad += why[0] != 0;
     }
-    for (i = 0; i < FS / 10u; i++)                       /* flat tops: a clipped body sits at the rails */
-        flat += fabs(y[0][i]) > 0.9 * pk;
-    for (i = 1; i < FS / 20u; i++)                       /* the hold repeats a sample: 1 - 26 / 44.1 of them (the first
-                                                          * 50 ms: later the tail is too quiet to change per sample) */
-        runs += y[0][i] == y[0][i - 1] && y[0][i] != 0;
-    for (m = 0; m < 3u; m++) {                           /* the energy above 1.5 kHz in the first 8 ms */
-        static buf_t t;
-        for (i = 0; i < FS / 125u; i++)
-            t.y[i] = y[m][i];
-        t.n = FS / 125u;
-        spectrum(&t, 0, 1 << 13, 1500, &c150, &a1500[m]);
+    {                                                   /* KICK picks them on any kit; BOOM's own is CLEAN */
+        static const uint8_t KIT[3] = {DK_STD, DK_TRAP, DK_BOOM};
+        uint32_t j, ok = 1;
+        int32_t st;
+        host_tracks_init();
+        host_preset(&trk[0], ENGI_DRUM, 0);
+        for (j = 0; j < 3u; j++) {
+            trk[0].p[P_E0] = KIT[j];
+            for (k = 0; k < 4u; k++) {
+                trk[0].p[P_E6] = (int16_t)(2u + k);
+                ok &= drum_gm(trk[0].p, 36, &st) == DV_KTYPE(DV_KICKKIT + k, 0);
+            }
+            trk[0].p[P_E6] = 0;
+            ok &= drum_gm(trk[0].p, 36, &st) == (KIT[j] == DK_STD ? (uint32_t)DVT_PUNCH : DV_KTYPE(KIT[j] - DK_80 + 1u, 0));
+            ok &= drum_gm(trk[0].p, 38, &st) != DV_KTYPE(DV_KICKKIT, 0);   /* (only the kick lane) */
+        }
+        trk[0].p[P_E0] = DK_STD, trk[0].p[P_E6] = 1;
+        ok &= drum_gm(trk[0].p, 36, &st) == DVT_ROUND;
+        printf("drum_test: KICK CLEAN BUZZ DAMP OLD play the recordings on STD, TRAP and BOOM; PUNCH / ROUND as before: %s\n",
+               ok ? "ok" : "FAIL");
+        bad += !ok;
     }
-    {
-        static buf_t t;
-        for (i = 0; i < FS / 5u; i++)
-            t.y[i] = y[0][i];
-        t.n = FS / 5u;
-        spectrum(&t, 0, 1 << 14, 150, &c150, &a150);
-    }
-    if ((double)flat / (FS / 10u) > 0.15)
-        snprintf(why + strlen(why), sizeof why - strlen(why), " %.0f %% of the first 100 ms flat at the top;", 100.0 * flat / (FS / 10u));
-    if (a150 < -20)
-        snprintf(why + strlen(why), sizeof why - strlen(why), " above 150 Hz %.1f dB (at least -20);", a150);
-    if (a1500[0] < a1500[1] + 3)
-        snprintf(why + strlen(why), sizeof why - strlen(why), " the beater adds %.1f dB above 1.5 kHz (at least 3);", a1500[0] - a1500[1]);
-    if (runs < FS / 100u)
-        snprintf(why + strlen(why), sizeof why - strlen(why), " the grit holds %u samples (at least %u);", runs, FS / 100u);
-    {
-        uint32_t same = 0;                               /* without the grit no sample is held, but the hit is the same body */
-        for (i = 1; i < FS / 20u; i++)
-            same += y[2][i] == y[2][i - 1] && y[2][i] != 0;
-        if (same > FS / 1000u)
-            snprintf(why + strlen(why), sizeof why - strlen(why), " %u samples held with the grit off;", same);
-    }
-    bad = why[0] != 0;
-    printf("drum_test: BOOM kick: %.0f %% flat at the top, above 150 Hz %.1f dB, the beater +%.1f dB above 1.5 kHz in 8 ms, "
-           "%u samples held by the grit: %s%s\n", 100.0 * flat / (FS / 10u), a150, a1500[0] - a1500[1], runs, bad ? "FAIL" : "ok", why);
-    fails += bad;
+    fails += bad != 0;
 }
 
 /* ------------------------------------------------------------- keys --- */
@@ -962,7 +965,7 @@ static void cost(void)
 }
 
 /* --------------------------------------------------------- the model kits --- */
-static const char *const KITN[DV_NKIT] = {"80", "10", "66", "55", "77", "DEEP", "TIGHT", "PERC", "TRAP", "BOOM", "TRAP2"};
+static const char *const KITN[DV_NKIT] = {"80", "10", "66", "55", "77", "DEEP", "TIGHT", "PERC", "TRAP", "BOOM", "TRAP2", "CLEAN", "BUZZ", "DAMP", "OLD"};
 static const char *const LANEN[DV_NLANE] = {"KICK", "SNARE", "CLAP", "HATCL", "HATOP", "TOM", "RIM", "BELL"};
 #define KLEN (FS * 6u)
 
@@ -992,10 +995,18 @@ static const float KTGT[DV_NKIT][DV_NLANE][2] = {
      * the TRAP kits' TOM and RIM lanes play a second snare and a second clap */
     {{0.950, 474}, {0.150, 6987}, {0.240, 6498}, {0.040, 10928},   /* TRAP */
      {0.200, 10817}, {0.280, 4039}, {0.040, 5895}, {0.220, 1590}},
-    {{0.100, 3796}, {0.160, 4075}, {0.140, 5334}, {0.070, 9034},   /* BOOM */
+    {{0.190, 826}, {0.160, 4075}, {0.140, 5334}, {0.070, 9034},   /* BOOM */
      {0.270, 8900}, {0.250, 566}, {0.010, 2421}, {0.890, 5224}},
     {{0.590, 1877}, {0.090, 8389}, {0.460, 6711}, {0.030, 10894},  /* TRAP2 */
      {0.280, 10858}, {0.110, 5740}, {0.060, 5601}, {0.220, 1590}},
+    {{0.190, 826}, {0.160, 4075}, {0.140, 5334}, {0.070, 9034},   /* KICK CLEAN: BOOM's other lanes */
+     {0.270, 8900}, {0.250, 566}, {0.010, 2421}, {0.890, 5224}},
+    {{0.210, 1216}, {0.160, 4075}, {0.140, 5334}, {0.070, 9034},   /* KICK BUZZ: BOOM's other lanes */
+     {0.270, 8900}, {0.250, 566}, {0.010, 2421}, {0.890, 5224}},
+    {{0.070, 955}, {0.160, 4075}, {0.140, 5334}, {0.070, 9034},   /* KICK DAMP: BOOM's other lanes */
+     {0.270, 8900}, {0.250, 566}, {0.010, 2421}, {0.890, 5224}},
+    {{0.240, 1135}, {0.160, 4075}, {0.140, 5334}, {0.070, 9034},   /* KICK OLD: BOOM's other lanes */
+     {0.270, 8900}, {0.250, 566}, {0.010, 2421}, {0.890, 5224}},
 };
 static const float KLVL[DV_NLANE] = {-14.5f, -18.2f, -24.2f, -27.4f, -23.8f, -13.6f, -22.5f, -21.0f};
 /* a lane's level target in kit k: the TRAP kits' TOM and RIM lanes play a second snare and a second clap, at theirs */
@@ -1111,7 +1122,7 @@ static void kit_keys(void)
 {
     static const uint8_t KIT[8] = {36, 38, 39, 42, 46, 45, 37, 56};
     uint32_t k, n, bad = 0;
-    for (k = 0; k < DV_NKIT; k++) {
+    for (k = 0; k < DK_COUNT - DK_80; k++) {
         uint32_t i, nv, live = 0, quiet = 0;
         int32_t st, pk;
         host_tracks_init();
@@ -1210,7 +1221,7 @@ static void kit_costs(void)
     char line[300] = "";
     if (!instr_now())
         return;
-    for (k = 0; k < DV_NKIT; k++) {
+    for (k = 0; k < DK_COUNT - DK_80; k++) {
         double c = kit_cost(k);
         snprintf(line + strlen(line), sizeof line - strlen(line), " %s %.0f (~%.1f %%);", KITN[k], c, c * 0.017);
     }
@@ -1450,7 +1461,7 @@ static void demos(const char *dir)
     demo_seq(dir, "kit_keys", (const uint8_t(*)[3])kit, 16, 64, 0, DK_STD);
     demo_seq(dir, "beat_punch", BEAT, sizeof BEAT / sizeof BEAT[0], 64, 0, DK_STD);
     demo_seq(dir, "beat_round", BEAT, sizeof BEAT / sizeof BEAT[0], 64, 1, DK_STD);
-    for (k = 0; k < DV_NKIT; k++) {
+    for (k = 0; k < DK_COUNT - DK_80; k++) {
         char name[32];
         snprintf(name, sizeof name, "beat_kit_%s", KITN[k]);
         demo_seq(dir, name, BEAT, sizeof BEAT / sizeof BEAT[0], 64, 0, (int16_t)(DK_80 + k));
@@ -1471,7 +1482,7 @@ int main(int argc, char **argv)
     retrigger();
     choke();
     kick_speaker();
-    boom_kick();
+    real_kicks();
     keys();
     kits();
     kit_keys();

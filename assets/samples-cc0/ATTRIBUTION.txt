@@ -17,3 +17,8 @@ FLUTE/02_LDFlute_susvib_C6_v1_1.wav  <-  sgossner/VSCO-2-CE: Woodwinds/Flute/sus
 SAX/00_BrettTenor_NV_Main_A#1_vl2_rr1.wav  <-  sgossner/VCSL: Aerophones/Reed Aerophones/Tenor Saxophone/Non-Vibrato/BrettTenor_NV_Main_A#1_vl2_rr1.wav
 SAX/01_BrettTenor_NV_Main_A#2_vl2_rr1.wav  <-  sgossner/VCSL: Aerophones/Reed Aerophones/Tenor Saxophone/Non-Vibrato/BrettTenor_NV_Main_A#2_vl2_rr1.wav
 SAX/02_BrettTenor_NV_Main_A#3_vl2_rr1.wav  <-  sgossner/VCSL: Aerophones/Reed Aerophones/Tenor Saxophone/Non-Vibrato/BrettTenor_NV_Main_A#3_vl2_rr1.wav
+
+DRUM engine's real kicks (assets/kicks-cc0/): Karoryfer Samples (Big Rusty Drums, Unruly Drums, Swirly Drums), CC0 1.0,
+as bundled in the Stargate DAW sample pack (https://github.com/stargatedaw/stargate-sample-pack, CC0 1.0):
+karoryfer/kicks/kick_Polmuz_mod_20_clean.wav, kick_Polmuz_mod_20_buzz.wav, kick_Szpaderski_24_dampened.wav, kick_marching_20_old.wav
+(trimmed, resampled and re-encoded; see assets/kicks-cc0/CREDITS.txt)
