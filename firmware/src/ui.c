@@ -628,7 +628,7 @@ static int black_held(uint32_t p)
  * a note of another pitch on the lane (a low tom 41) becomes the lane's own */
 static void grid_own(step_t *s, uint32_t l)
 {
-    uint32_t k, j = 0;
+    uint32_t k, j = 0, rl = step_rat_lanes(s);
     step_to_grid(s);
     for (k = 0; k < s->n; k++)
         if (drum_lane(s->note[k]) == l)
@@ -638,6 +638,8 @@ static void grid_own(step_t *s, uint32_t l)
     for (k = j; k < 4u; k++)
         s->note[k] = 0;
     s->n = (uint8_t)j;
+    if (rl != 0xFFu)
+        step_rat_set(s, rl);
 }
 
 /* lane l of step i: on 1, off 0, toggled 2 */
@@ -1385,6 +1387,7 @@ static void apply_preset_to(track_t *t, uint32_t pi)
     t->p[P_REL] = e->presets[pi].env[3];
     t->p[P_ED_FLT] = e->presets[pi].fenv;
     t->p[P_VOICE] = e->presets[pi].mono ? V_LEGATO : V_POLY;   /* mono presets keep the legato feel */
+    t->p[P_GLIDE] = deaf_preset_glide(e, pi);         /* DEAF: 808 GLIDE, WEST LEAD */
     {   /* the sends */
         static const uint8_t FX_DEF[4] = {0, 24, 28, 36};
         const preset_t *pr = &e->presets[pi];
@@ -1470,8 +1473,9 @@ static void clean_engine(void) { clean_engine_of(TSEL); }
  * from 0: its n-th preset, the aliases skipped (preset_orig), loaded as from there (the track's own settings kept, one
  * undo for a run of them). DRUM: its n-th KIT, the retired variants skipped (enum_orig); FM6: its presets (F1..F8),
  * then the voice bank's B1..B32 through SLOT as the knob loads them (fm6_poll; the rest of the sound stays), an empty
- * one ignored. A program past the last is ignored, not wrapped: a number is always the same sound */
+ * one ignored, then DEAF's presets (program 40 the 9th). A program past the last is ignored, not wrapped: a number is always the same sound */
 static volatile uint8_t *const mpc_io = ui.mpc;
+#define PC_FM6_BANK 8u                               /* FM6: programs 8..39 stay the bank's, as before DEAF had presets 9.. */
 static void midi_pc_load(track_t *t, uint32_t n)
 {
     uint32_t e = t->eng_req % NENGINES, k;
@@ -1483,12 +1487,16 @@ static void midi_pc_load(track_t *t, uint32_t n)
             t->p[P_E0] = (int16_t)k;
         return;
     }
-    if (n >= preset_shown(e)) {
-        int32_t s = (int32_t)(FM6_OWN + 1u + n - preset_shown(e));
-        if (e == ENGI_FM6 && fm6_bank_slot(s) >= 0 && fm6_slot_ok(s))
+    if (e == ENGI_FM6 && n >= PC_FM6_BANK && n < PC_FM6_BANK + FM6_NBANK) {
+        int32_t s = (int32_t)(FM6_OWN + 1u + n - PC_FM6_BANK);
+        if (fm6_bank_slot(s) >= 0 && fm6_slot_ok(s))
             t->p[P_E7] = (int16_t)s;
         return;
     }
+    if (e == ENGI_FM6 && n >= PC_FM6_BANK)
+        n -= FM6_NBANK;                              /* (DEAF's presets, the 9th on, come after the bank) */
+    if (n >= preset_shown(e))
+        return;
     for (k = 0; preset_orig(ENGINES[e], k) != k || n--; k++)   /* the n-th shown preset */
         ;
     apply_preset_to(t, k);

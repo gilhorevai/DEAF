@@ -876,12 +876,12 @@ static int pc_test(void)
             continue;
         set_engine_of(t, e);
         for (n = 0, last = -1; n < preset_shown(e); n++) {
-            pc(0, n); frame();
+            pc(0, n + (e == ENGI_FM6 && n >= 8u ? FM6_NBANK : 0u)); frame();   /* (FM6's 9th on: after its bank) */
             ok &= t->eng_req == e && (int32_t)t->preset > last && preset_orig(ENGINES[e], t->preset) == t->preset;
             last = t->preset;
         }
         was = *t;
-        pc(0, n); frame(); pc(0, 127); frame();
+        pc(0, n + (e == ENGI_FM6 ? FM6_NBANK : 0u)); frame(); pc(0, 127); frame();
         ok &= !memcmp(was.p, t->p, sizeof was.p) && t->preset == was.preset && t->eng_req == e;
     }
     bad += check("  every engine: 0.. its presets in PRESETS' order (no alias twice); past the last ignored", ok);
@@ -935,13 +935,17 @@ static int pc_test(void)
         ok &= f->p[P_E7] == (int16_t)(FM6_OWN + 1u);
         pc(1, 13); frame();
         ok &= f->p[P_E7] == (int16_t)(FM6_OWN + 6u) && pc_bank_k == 5u;
-        pc(1, 8u + FM6_NBANK); frame();
+        pc(1, 7u + FM6_NBANK); frame();
         ok &= f->p[P_E7] == (int16_t)(FM6_OWN + 6u);
         pc(1, 0); frame();
         ok &= f->p[P_E7] == 0 && fm6_slot[1] == 0u && f->p[P_E6] == 0;
         fm6_bank_used = 0;
         fm6_bank_read = 0;
-        bad += check("  FM6: 8.. the voice bank B1..B32 through SLOT (the rest stays), an empty or no bank ignored", ok);
+        pc(1, 8u + FM6_NBANK + 1u); frame();             /* (DEAF: the presets after the 8th) */
+        ok &= f->preset == 9;
+        pc(1, FM6_NBANK + ENGINES[ENGI_FM6]->npresets); frame();
+        ok &= f->preset == 9;
+        bad += check("  FM6: 8.. the voice bank B1..B32 through SLOT (the rest stays), an empty or no bank ignored; DEAF's presets 40..", ok);
     }
 
     /* ROUT */

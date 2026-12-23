@@ -383,8 +383,15 @@ static uint32_t clk_pos = CLK_START, clk_step;  /* samples into the 1/16 step, t
 static volatile uint8_t cin_left, cin_total;    /* the count-in's beats still to come (0: none), of how many */
 static volatile uint32_t cin_pos;               /* samples into its beat playing */
 static uint8_t cin_flush;                       /* the count-in ended in this block: record what was kept */
+static uint8_t cin_mark[NTRK];                  /* DEAF: what is kept is a CORAL chord: its mark (rec_chord), 0 single notes */
 static uint8_t cin_note[NTRK][4], cin_vel[NTRK][4], cin_n[NTRK], cin_up[NTRK];   /* kept notes; cin_up bit k: let go */
 static int seq_counting(void) { return cin_left != 0u; }
+static volatile uint8_t lp_st;                  /* DEAF CHORD LOOP (loop.c): off, waiting for its bar, recording */
+static int loop_early(uint32_t ti);             /* .. a chord now is just early for its first step */
+static int loop_past(const track_t *t);         /* .. or past its end, over a first step that has one */
+static void loop_go(void);
+static void loop_stop(void);
+static void loop_ask(void);
 static uint32_t click_beat_len(void) { return 4u * div_samples(2); }   /* DIV 2: 1/16 */
 static int click_wanted(void)                  /* CLICK REC: while a track is armed (not in a song: no recording) */
 {
@@ -652,11 +659,32 @@ static void rec_release(track_t *t, uint32_t note)
         t->step[t->rh_last] = t->rh_bak;            /* released early in it: not held into this step */
 }
 
+/* DEAF: a whole CORAL chord goes into one step. A step has room for four notes, so the chord comes reduced (coral_enc:
+ * the root and the bass degree always stay) and in an order that says where its bass sounds (coral_dec); mark goes into
+ * the fourth slot of a step of fewer notes. It takes the place of what the step held: a chord played over a chord is the
+ * new one, and one chord turning into the next keeps the notes they share */
+static __attribute__((noinline)) void rec_chord(track_t *t, const uint8_t *nt, uint32_t n, uint32_t mark, uint32_t vel)
+{
+    uint32_t len = t->p[P_SLEN] > 0 ? (uint32_t)t->p[P_SLEN] : 1u, idx = t->seq_idx % len, i;
+    step_t *s;
+    if (t->seq_pos > step_samples(t, div_samples((uint32_t)t->p[P_SDIV]), t->seq_idx) / 2u)
+        idx = (idx + 1u) % len;                     /* (the step rec_note takes) */
+    s = &t->step[idx];
+    s->n = 0;
+    if (t->rskip_idx == idx)
+        t->rskip_n = 0;
+    t->rh_n = 0;
+    for (i = 0; i < n; i++)
+        rec_note(t, nt[i], vel);
+    if (n && n < 4u)
+        s->note[3] = (uint8_t)mark;
+}
+
 /* a note into armed track t in the count-in's last eighth: kept for step 1 (cin_flush); once each, 4 per track */
 static __attribute__((noinline)) void cin_keep(track_t *t, uint32_t note, uint32_t vel)
 {
     uint32_t i = trk_index(t), k;
-    if (cin_left != 1u || cin_pos < click_beat_len() / 2u || !(((song.rec & ~step_record_mask) >> i) & 1u) || t->p[P_AMODE])
+    if (t->p[P_AMODE] || (!loop_early(i) && (cin_left != 1u || cin_pos < click_beat_len() / 2u || !(((song.rec & ~step_record_mask) >> i) & 1u))))
         return;
     for (k = 0; k < cin_n[i] && cin_note[i][k] != note; k++)
         ;
@@ -670,12 +698,13 @@ static __attribute__((noinline)) void cin_keep(track_t *t, uint32_t note, uint32
     cin_up[i] &= (uint8_t)~(1u << k);
 }
 
+static uint8_t in_norec;                           /* DEAF: a note of a CORAL chord, recorded whole already (rec_chord) */
 static void input_on(track_t *t, uint32_t note, uint32_t vel)
 {
     last_note = (uint8_t)note;
-    if (cin_left)
+    if ((cin_left || loop_early(trk_index(t))) && !in_norec)
         cin_keep(t, note, vel);
-    if (rec_on(t) && !t->p[P_AMODE])               /* (ARP on: arp_tick records its notes) */
+    if (rec_on(t) && !t->p[P_AMODE] && !in_norec && !loop_past(t))               /* (ARP on: arp_tick records its notes) */
         rec_note(t, note, vel);
     if (t->p[P_AMODE])
         arp_add(t, note);
@@ -689,7 +718,7 @@ static void input_off(track_t *t, uint32_t note)
 {
     if (midi_note_held(t, note))
         return;
-    if (cin_left) {                                 /* a kept note let go before step 1: recorded, then let go */
+    if (cin_left || loop_early(trk_index(t))) {     /* a kept note let go before step 1: recorded, then let go */
         uint32_t i = trk_index(t), k;
         for (k = 0; k < cin_n[i]; k++)
             if (cin_note[i][k] == note)
@@ -762,8 +791,7 @@ static __attribute__((noinline)) void perf_key_remap(void)
  * CoralFlower's Top + Lock layout: the white keys are the scale-degree roots, the black keys pick the chord type and
  * held buttons combine (black key 0 is HOLD). deaf_chord_key() resolves what the hands ask for; the notes that
  * start or end are the difference between that chord and what already sounds, sent through input_on / input_off
- * like so many keys. KEY and SCALE follow the track's ROOT and SCALE. Not wired yet: STRUM, auto-bass, the chord
- * track's step encoding and the CHORD screens (docs/DEAF-CHORDS.md "Still to do" 3 to 6). */
+ * like so many keys. KEY and SCALE follow the track's ROOT and SCALE. */
 static deaf_chord_t coral[NTRK];
 static uint8_t coral_on[NTRK][DEAF_MAX_NOTES + 2u], coral_n[NTRK];   /* the notes this track's CORAL keys started */
 static uint8_t coral_bon[NTRK][2], coral_bn[NTRK];                  /* the bass notes this track's CORAL keys started, on its bass track */
@@ -793,6 +821,10 @@ static int32_t chord_bass_oct(void)                                      /* stor
     uint32_t c = chord_bassoct_c < 7u ? chord_bassoct_c : 0u;
     return c < 4u ? -(int32_t)c : (int32_t)c - 3;
 }
+/* MENU > CHORD VOICING: SHELL plays a chord of four or more tones as its root, third and seventh (deafcs_shell), the piano
+ * hand under a hip-hop loop: room for the bass and the melody. Triads stay whole. A spare bit of chord_cfg_c */
+#define CHORD_SHELL 0x40u
+static uint32_t chord_shell(void) { return (chord_cfg_c & CHORD_SHELL) != 0u; }
 /* CORAL HOME's two settings (chord_cfg_c): the chord algorithm in CoralFlower's order (Top+Lock, Top, Side+Lock, Side) and
  * the quantize (Off / Basic / Full). 0 stored = Top+Lock, Basic, as CoralFlower starts */
 static const uint8_t CORAL_ALGO[4] = {DEAF_ALG_TOP_LOCK, DEAF_ALG_TOP, DEAF_ALG_SIDE_LOCK, DEAF_ALG_SIDE};
@@ -893,12 +925,14 @@ static void coral_sync(track_t *t, uint32_t ti)                  /* KEY / SCALE 
 static struct { uint32_t due; uint8_t ti, note, vel, key; } coral_q[CORAL_Q];
 static uint8_t coral_qn;
 static volatile uint8_t coral_name_req;                          /* a new chord: the track + 1 (ui_draw shows its name) */
+#define CORAL_NOREC 0x40u                                        /* with the key: the note's chord is recorded already */
 static void coral_start(track_t *t, uint32_t k, uint32_t note, uint32_t vel)
 {
     uint32_t mc = trk_midi_ch(trk_index(t));
-    in_key = (uint8_t)(k + 1u);
+    in_key = (uint8_t)((k & (CORAL_NOREC - 1u)) + 1u);
+    in_norec = (k & CORAL_NOREC) != 0u;
     input_on(t, note, vel);
-    in_key = 0;
+    in_key = in_norec = 0;
     midi_out_event(0x09u | (0x90u | mc) << 8 | note << 16 | vel << 24);
 }
 #define CORAL_SEQ 0xFFu                                          /* coral_q key: a note of a playing step (seq_step) */
@@ -927,11 +961,115 @@ static void coral_q_run(uint32_t n)                              /* a block of n
         }
     }
 }
+/* how a step keeps a CORAL chord. Its four notes are the chord's (deaf_cs_reduce: the root stays, the fifth and the doubles
+ * go first; the bass degree stays too). The first is the one the bass doubles, and the order of the others, or the
+ * fourth slot of a step of three (CS_MARK + code), says how many octaves under it the bass was played. Rising and
+ * falling orders are never used: such a step (recorded before, drawn by hand) has its bass under its lowest note */
+#define CS_MARK 0x78u
+static const uint8_t CS_ORDER[4][3] = {{1, 0, 2}, {0, 2, 1}, {1, 2, 0}, {2, 0, 1}};   /* by the code: 0..3 octaves down */
+static __attribute__((noinline)) uint32_t coral_enc(const deaf_chord_out_t *o, uint8_t nt[4], uint8_t *mark)
+{
+    uint32_t n = (uint32_t)deaf_cs_reduce(o->note, o->n, o->root_pc, nt), i, j, at = 4u, code;
+    uint8_t v[4];
+    int32_t b;
+    *mark = CS_MARK + 1u;
+    if (!n || o->bass_pc < 0)
+        return n;
+    for (i = 0; i < n && at == 4u; i++)
+        if (nt[i] % 12u == (uint32_t)o->bass_pc)
+            at = i;
+    if (at == 4u) {                                              /* the bass degree was cut: back in, for the highest that is
+                                                                  * not the root */
+        for (j = 0; j < o->n && o->note[j] % 12u != (uint32_t)o->bass_pc; j++)
+            ;
+        if (j == o->n)
+            return n;
+        for (at = n - 1u; at && nt[at] % 12u == o->root_pc; at--)
+            ;
+        nt[at] = o->note[j];
+    }
+    b = (int32_t)o->root_note - 12;                              /* (deaf_bass_calc, before BASS OCT and its zone) */
+    b += (((int32_t)o->bass_pc - (b % 12 + 12) % 12 + 18) % 12) - 6;
+    code = (uint32_t)clamp(((int32_t)nt[at] - b) / 12, 0, 3);
+    *mark = (uint8_t)(CS_MARK + code);
+    v[0] = nt[at];
+    for (i = 0, j = 1; i < n; i++)
+        if (i != at) {                                           /* the others, low to high */
+            uint32_t p = j++;
+            for (; p > 1u && v[p - 1u] > nt[i]; p--)
+                v[p] = v[p - 1u];
+            v[p] = nt[i];
+        }
+    for (i = 0; i < n; i++)
+        nt[i] = !i || n < 4u ? v[i] : v[1u + CS_ORDER[code][i - 1u]];
+    return n;
+}
+/* .. the octaves the bass sounds under note 0 of step s, -1: it does not say */
+static __attribute__((noinline)) int32_t coral_dec(const step_t *s)
+{
+    uint32_t c;
+    if (s->n < 4u)
+        return s->n && s->note[3] >= CS_MARK && s->note[3] < CS_MARK + 4u ? (int32_t)(s->note[3] - CS_MARK) : -1;
+    for (c = 0; c < 4u; c++) {
+        const uint8_t *o = CS_ORDER[c];
+        uint8_t r[3];
+        r[o[0]] = s->note[1]; r[o[1]] = s->note[2]; r[o[2]] = s->note[3];
+        if (r[0] < r[1] && r[1] < r[2])
+            return (int32_t)c;
+    }
+    return -1;
+}
+/* the bass note of a playing step (its notes as they sound: nn, mn of them), the one the keys had */
+static __attribute__((noinline)) int32_t coral_step_bass(const step_t *s, const uint8_t *nn, uint32_t mn)
+{
+    deaf_bass_cfg_t bc;
+    uint8_t bn[2];
+    int32_t c = coral_dec(s), b = nn[0];
+    uint32_t i;
+    if (c < 0)
+        for (i = 1, c = 1; i < mn; i++)
+            b = nn[i] < b ? nn[i] : b;
+    b = clamp(b - 12 * c + 12, 0, 127);
+    deaf_bass_defaults(&bc);
+    bc.oct = (int8_t)chord_bass_oct();
+    return deaf_bass_calc(b, b % 12, &bc, bn) ? bn[0] : -1;
+}
+/* the chord track t sounds now goes into its pattern, or waits for step 1 while the count-in's last eighth runs */
+static __attribute__((noinline)) void coral_rec(track_t *t, uint32_t ti, const deaf_chord_out_t *o, uint32_t vel)
+{
+    uint8_t nt[4], mark;
+    uint32_t n = coral_enc(o, nt, &mark), i;
+    if (cin_left || loop_early(ti)) {
+        cin_n[ti] = cin_up[ti] = 0;
+        for (i = 0; i < n; i++)
+            cin_keep(t, nt[i], vel);
+        cin_mark[ti] = mark;
+    } else if (rec_on(t) && !loop_past(t))
+        rec_chord(t, nt, n, mark, vel);
+}
+
+/* the chord track ti's keys ask for, as VOICING plays it: the closest shell to what sounds, near the root as played */
+static __attribute__((noinline)) void coral_voiced(uint32_t ti, deaf_chord_out_t *o)
+{
+    int8_t tones[12];
+    uint8_t sh[4];
+    int n, rn;
+    *o = coral[ti].out;
+    if (!chord_shell() || !o->sounding || o->single || deaf_mask_tones(o->mask, tones) < 4)
+        return;
+    n = deafcs_shell(o->root_note, o->mask, DEAF_SH_AUTO, coral_on[ti], coral_n[ti], 127, sh, &rn);
+    if (n <= 0)
+        return;
+    o->n = (uint8_t)n;
+    memcpy(o->note, sh, (uint32_t)n);
+}
+
 /* a CORAL key went down / up: start and end exactly the notes the chord gained and lost. VOIC: +OCT adds the
  * auto-bass (deaf_bass_of, zone E1..G3), STRU / STRD strum the notes that start (deaf_strum_plan, 40 ms apart) */
 static void coral_key(uint32_t k, track_t *t, int down)
 {
-    uint32_t ti = trk_index(t) % NTRK, i, j, mc = trk_midi_ch(ti), vel = kb_vel, voic = (uint32_t)t->p[P_VOIC];
+    uint32_t ti = trk_index(t) % NTRK, i, j, mc = trk_midi_ch(ti), vel = kb_vel, voic = (uint32_t)t->p[P_VOIC], kr;
+    deaf_chord_out_t co;
     uint8_t now[DEAF_MAX_NOTES + 2u], add[DEAF_MAX_NOTES + 2u], nn = 0, na = 0, bnow[2], nbs = 0;
     coral_boot();
     coral_sync(t, ti);
@@ -945,9 +1083,10 @@ static void coral_key(uint32_t k, track_t *t, int down)
         hud_fx_push(HFX_CHORD, 0, (uint32_t)coral[ti].out.root_pc % 12u);     /* DEAF: the RANGE view's radar ping */
         coral_name_req = (uint8_t)(ti + 1u);
     }
-    if (coral[ti].out.sounding) {
-        for (i = 0; i < coral[ti].out.n && nn < DEAF_MAX_NOTES; i++)
-            now[nn++] = coral[ti].out.note[i];
+    coral_voiced(ti, &co);
+    if (co.sounding) {
+        for (i = 0; i < co.n && nn < DEAF_MAX_NOTES; i++)
+            now[nn++] = co.note[i];
     }
     if (coral[ti].out.sounding && voic == VC_BASS && !coral[ti].out.single) {   /* the bass under the chord: on the bass track */
         deaf_bass_cfg_t bc;
@@ -994,25 +1133,35 @@ static void coral_key(uint32_t k, track_t *t, int down)
         if (i == coral_n[ti])
             add[na++] = now[j];
     }
+    kr = k;
+    {   int ix;                                                  /* a button let go while its root is still down: what sounds then is
+                                                                  * the hand leaving the chord, not a new one: not recorded */
+        uint32_t left = !down && deaf_key_role(coral[ti].cfg.algo, (int)k, &ix) != DEAF_ROLE_ROOT;
+        if (na && !t->p[P_AMODE] && (left || !co.single)) {      /* a chord is recorded whole, before its notes start */
+            if (!left)
+                coral_rec(t, ti, &co, vel);
+            kr |= CORAL_NOREC;
+        }
+    }
     if ((voic == VC_STRUP || voic == VC_STRUD) && na > 1u) {
         deaf_strum_t sp;
         uint32_t gap = deaf_strum_gap(chord_strum_ms(), (uint32_t)FS);
         deaf_strum_plan(&sp, add, (int)na, voic == VC_STRUP ? DEAF_STRUM_UP : DEAF_STRUM_DOWN, 1, 0, gap, 0);
         for (i = 0; i < sp.n; i++) {
             if (sp.at[i] == 0u || coral_qn >= CORAL_Q) {
-                coral_start(t, k, sp.note[i], vel);
+                coral_start(t, kr, sp.note[i], vel);
             } else {
                 coral_q[coral_qn].due = sp.at[i];
                 coral_q[coral_qn].ti = (uint8_t)ti;
                 coral_q[coral_qn].note = sp.note[i];
                 coral_q[coral_qn].vel = (uint8_t)vel;
-                coral_q[coral_qn].key = (uint8_t)k;
+                coral_q[coral_qn].key = (uint8_t)kr;
                 coral_qn++;
             }
         }
     } else {
         for (i = 0; i < na; i++)
-            coral_start(t, k, add[i], vel);
+            coral_start(t, kr, add[i], vel);
     }
     for (i = 0; i < nn; i++)
         coral_on[ti][i] = now[i];
@@ -1082,6 +1231,8 @@ static __attribute__((noinline)) void kb_lat(uint32_t k)
 }
 #endif
 
+#include "repeat.c"                                /* DEAF: hold a drum key to repeat it (key_on, key_off above) */
+
 static void keyboard_block(void)
 {
     uint32_t cur = fm1_in.notes, ch, k;
@@ -1125,6 +1276,12 @@ static void keyboard_block(void)
                 kb_note[k] = (uint8_t)kb_map(&trk[kb_trk[k]], k);
             if (kb_note[k] == KB_SILENT)
                 continue;
+            if ((rpt_on | rpt_mom) && rpt_takes(&trk[kb_trk[k]])) {   /* DEAF REPEAT: rpt_tick plays it, in this block or in time */
+                kb_chn[k] = 0;
+                rpt_held |= 1u << k;
+                rpt_pend |= 1u << k;
+                continue;
+            }
             key_on(k, &trk[kb_trk[k]]);
 #ifdef FM1_INPUT_LAT
             kb_lat(k);
@@ -1137,6 +1294,7 @@ static void keyboard_block(void)
             }
             if (kb_note[k] == KB_SILENT)
                 continue;
+            rpt_held &= ~(1u << k);
             key_off(k, &trk[kb_trk[k] % NTRK]);
         }
     }
@@ -1170,6 +1328,8 @@ static __attribute__((noinline)) void kt_block(void)
 static void seq_start(void)
 {
     uint32_t i;
+    if (lp_st == 2u)
+        loop_stop();                               /* DEAF CHORD LOOP: started over */
     midi_grid_reset();
     motion_begin();
     chain_start();
@@ -1189,6 +1349,7 @@ static void seq_start(void)
     beat_pos = 0; beat_n = 0;                      /* the ARP LED's beat from the top too */
     clk_pos = CLK_START;                           /* the metronome's first beat with step 0 */
     song.playing = 1;
+    loop_go();                                     /* DEAF CHORD LOOP: a take that waited for this */
     slicer_start();                                /* slicer.c: its step 0 with the sequencer's */
     perf_start();                                  /* perform.c: its 1/16 grid too */
 }
@@ -1211,10 +1372,13 @@ static void seq_release(track_t *t)
 static void seq_stop(void)
 {
     uint32_t i;
+    if (lp_st)
+        loop_stop();                               /* DEAF CHORD LOOP: as far as it got */
     song.playing = 0;
     cin_left = 0;                                  /* (a count-in: cancelled, nothing recorded) */
     cin_flush = 0;
     memset(cin_n, 0, sizeof cin_n);
+    memset(cin_mark, 0, sizeof cin_mark);
     if (song.g[G_CLOCK])                           /* external clock: the arp stops with the transport, */
         for (i = 0; i < NPART; i++)                /* its sounding note too (HOLD keeps the latched chord) */
             if (trk[i].arp_note)
@@ -1280,7 +1444,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
     uint32_t next_tie = seq_steps(t)[(idx + 1u) % len].time == ST_TIE;
     uint32_t hits = step_ratchet(s);
     uint8_t nn[4 + NLANE], vv[4 + NLANE];           /* the notes it plays: its notes, then its hits */
-    uint32_t m = 0, sk = 0, sm = 0, mn, mh;
+    uint32_t m = 0, sk = 0, sm = 0, mn, mh, rl = 0xFFu;
     /* QNT SEQ: the step's notes (not the lane hits) snap to the scale as they play; never on a drum kit, the slices
      * or another engine that maps the keys itself. SEQ+T (#218): moved by TRN first, as the keys are. seq_notes keeps
      * the notes that sound: their note-offs match */
@@ -1312,7 +1476,9 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
         if (!(skip & SEQ_REP))
             t->rat_left = (uint8_t)(hits - 1u);
     }
-    for (i = 0; i < s->n && i < 4u; i++) {
+    if ((skip & SEQ_REP) && s->hit)
+        rl = step_rat_lanes(s);                     /* DEAF: the lanes this RATCH repeats (all but for a recorded REPEAT) */
+    for (i = 0; i < s->n && i < 4u && rl == 0xFFu; i++) {
         uint32_t x = s->note[i];
         if (qseq) {                                 /* QNT SEQ: onto the scale now; two notes snapping */
             x = (uint32_t)clamp(scale_snap(t, (int32_t)x + qtrn), 0, 127);   /* together play once */
@@ -1328,7 +1494,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
     }
     mn = m;
     for (i = 0; i < NLANE; i++)
-        if ((s->hit >> i) & 1u) {
+        if (((s->hit & rl) >> i) & 1u) {
             nn[m] = DRUM_LANE_NOTE[i];
             vv[m] = (uint8_t)((s->acc >> i) & 1u ? 127u : vel);
             sk |= ((skip >> (8u + i)) & 1u) << m;
@@ -1336,13 +1502,9 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
         }
     int32_t sbass = -1;
     mh = m;
-    if (t->p[P_CHRD] == CH_CORAL && t->p[P_VOIC] == VC_BASS && mn && m < 4u + NLANE) {   /* DEAF: a recorded chord, +OCT: its bass */
-        uint32_t lo = nn[0], b;
-        for (i = 1; i < mn; i++)
-            lo = nn[i] < lo ? nn[i] : lo;
-        b = 28u + (lo % 12u + 12u - 28u % 12u) % 12u;           /* the root's pitch class in the bass zone E1..G3 */
-        b = (uint32_t)clamp((int32_t)b + 12 * chord_bass_oct(), 12, 96);
-        sbass = (int32_t)b;                                     /* (the bass track plays it, after the release below) */
+    if (t->p[P_CHRD] == CH_CORAL && t->p[P_VOIC] == VC_BASS && mn > 1u && m < 4u + NLANE) {   /* DEAF: a recorded chord, +OCT: its bass */
+        if ((sk & ((1u << mn) - 1u)) != (1u << mn) - 1u)        /* (all of it still sounds from the keys: so does its bass) */
+            sbass = coral_step_bass(s, nn, mn);                 /* (the bass track plays it, after the release below) */
     }
     t->slide_glide = (uint8_t)slide_in;
     if (!slide_in)
@@ -1383,6 +1545,8 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
             trk_note_on(t, nn[i], vv[i]);
             if ((i >= mn && i < mh) || (drum_track(t) && i < mh))           /* DEAF: the RANGE view's shots (a lane hit, or any note of a DRUM track) */
                 hud_fx_push(HFX_LANE_KIND[drum_lane(nn[i])], vv[i], idx & 15u);
+            if (i >= mn && i < mh)
+                rpt_seq[trk_index(t) % NTRK] |= (uint8_t)(1u << drum_lane(nn[i]));   /* DEAF REPEAT: played, not twice */
         }
     if (slide_in)                                   /* release what is not held over */
         for (i = 0; i < t->seq_n; i++) {
@@ -1549,12 +1713,17 @@ static __attribute__((noinline)) void seq_nd_start(track_t *t, uint32_t period, 
     }
 }
 
+static void cin_begin(void);
+#include "loop.c"                                   /* DEAF CHORD LOOP */
+
 /* step seq_idx starts (seq_tick; top: PLAY's or a SONG section's first): a loop's first counts it (seq_cond_miss), a
  * recorded note held ties into it (not inlined: once a step, off the audio ISR's loop) */
 static __attribute__((noinline)) void seq_enter(track_t *t, uint32_t top, uint32_t len)
 {
     if (!t->seq_idx)
         t->cond_loop = (uint8_t)(top || t->cond_loop + 1u >= COND_LOOPS ? 0u : t->cond_loop + 1u);
+    if (lp_st == LP_REC && !t->seq_idx && t == &trk[lp_trk])
+        loop_enter(t);                             /* DEAF CHORD LOOP: its first step, or it wraps */
     rec_hold(t, t->seq_idx, len);
 }
 
@@ -1632,6 +1801,7 @@ static __attribute__((noinline)) void cin_begin(void)
     cin_total = cin_left = (uint8_t)(4u * cin_bars);
     cin_pos = 0;
     memset(cin_n, 0, sizeof cin_n);
+    memset(cin_mark, 0, sizeof cin_mark);
     click_req = 2;
 }
 /* n samples on: a beat ends; the last one starts the sequencer (in this block, before seq_tick: step 0 with it) */
@@ -1657,13 +1827,17 @@ static __attribute__((noinline)) void cin_record(void)
     cin_flush = 0;
     for (i = 0; i < NTRK; i++) {
         track_t *t = &trk[i];
-        for (k = 0; k < cin_n[i]; k++)
-            if (rec_on(t)) {
-                rec_note(t, cin_note[i][k], cin_vel[i][k]);
+        if (rec_on(t)) {
+            if (cin_mark[i] && cin_n[i])
+                rec_chord(t, cin_note[i], cin_n[i], cin_mark[i], cin_vel[i][0]);
+            for (k = 0; k < cin_n[i]; k++) {
+                if (!cin_mark[i])
+                    rec_note(t, cin_note[i][k], cin_vel[i][k]);
                 if ((cin_up[i] >> k) & 1u)
                     rec_release(t, cin_note[i][k]);
             }
-        cin_n[i] = 0;
+        }
+        cin_n[i] = cin_mark[i] = 0;
     }
 }
 /* the metronome's beat: adv samples on while the transport runs (click.c sounds it in this block) */
@@ -1734,6 +1908,8 @@ static void events_block(uint32_t n)
         }
         transport_req = 0;
     }
+    if (lp_req)
+        loop_ask();                                   /* DEAF CHORD LOOP: REC on HOME */
     if (midi_route != (uint8_t)song.g[G_ROUTE]) {     /* ROUT changed: a block lets go of the other channels */
         midi_route = (uint8_t)song.g[G_ROUTE];
         if (midi_route != ROUTE_SEL)
@@ -1811,12 +1987,15 @@ static void events_block(uint32_t n)
     if (aud_req)
         seq_audition();                               /* (STEP PREVIEW: a step sounds, stopped) */
     chain_tick(clock_mode && chain.running ? midi_seq_preview(&trk[chain.clk], seq_n) : seq_n);
+    if (lp_st == LP_WAIT && song.playing)
+        loop_bar_wait(seq_n);
     for (i = 0; i < NTRK; i++)
         seq_tick(&trk[i], seq_n);
     if (cin_flush)
         cin_record();
     if (song.playing)
         click_tick(seq_n);
+    rpt_tick(n);
     for (i = 0; i < NPART; i++) {
         uint32_t arp_n = clock_mode ? midi_grid_advance(&midi_arp_grid[i], seq_n, (uint32_t)trk[i].p[P_ARATE]) : n;
         arp_step(&trk[i], arp_n, clock_mode && song.playing ? arp_n : n);

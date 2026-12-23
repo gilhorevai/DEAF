@@ -115,10 +115,12 @@ static uint32_t trk_nvoice(const track_t *t)
     return c && c < NVOICE ? c : NVOICE;
 }
 
-/* the part's voice mode: P_VOICE, POLY for an engine of hits (engine_t.oneshot: DRUM) */
+/* the part's voice mode: P_VOICE, POLY for an engine of hits (engine_t.oneshot: DRUM) and for a track of DEAF chords
+ * (CHRD CORAL: a mono sound, the ACID a fresh device starts with, would play one note of each chord) */
+#define CHRD_CORAL 10                                   /* (chord.c CH_CORAL, asserted there) */
 static uint32_t trk_vmode(const track_t *t)
 {
-    return ENGINES[t->engine]->oneshot ? V_POLY : (uint32_t)t->p[P_VOICE];
+    return ENGINES[t->engine]->oneshot || t->p[P_CHRD] == CHRD_CORAL ? V_POLY : (uint32_t)t->p[P_VOICE];
 }
 
 /* ------------------------------------------------- the shared voice budget --- */

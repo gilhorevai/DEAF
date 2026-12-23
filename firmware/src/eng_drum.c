@@ -162,7 +162,7 @@ static uint32_t step_accents(const step_t *s) { return s->flags & SF_ACCENT ? st
  * before the grid, the grid's edits */
 static void step_to_grid(step_t *s)
 {
-    uint32_t i, k = 0;
+    uint32_t i, k = 0, rl = step_rat_lanes(s);
     if (s->time != ST_NOTE)
         return;
     for (i = 0; i < s->n && i < 4u; i++) {
@@ -175,6 +175,8 @@ static void step_to_grid(step_t *s)
     for (i = k; i < 4u; i++)
         s->note[i] = 0;
     s->n = (uint8_t)k;
+    if (rl != 0xFFu)
+        step_rat_set(s, rl);                        /* (a recorded REPEAT stays its lanes' own) */
     if (!k && (s->flags & SF_ACCENT)) {
         s->acc |= s->hit;
         s->flags &= (uint8_t)~SF_ACCENT;
@@ -325,6 +327,11 @@ static const preset_t DRUM_PRESETS[] = {
     /* DEAF hip-hop: the 80 kit, tuned down, long kick, snappy snare, a little drive; suggests the BOOMBAP pattern */
     {"BOOMBAP KIT", {DK_80, 52, 72, 84, 80, 112, 1, 24}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 20), PAT(14)},
     {"TRAP KIT", {DK_80, 60, 56, 52, 90, 110, 1, 40}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 12), PAT(15)},
+    {"808 KIT", {DK_80, 60, 60, 88, 60, 112, 1, 10}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 10), PAT(15)},
+    {"DUST KIT", {DK_66, 48, 40, 60, 58, 104, 0, 52}, {0, 100, 127, 100}, 0, 0, FX(10, 0, 0, 14), PAT(14)},
+    {"DRILL KIT", {DK_TIGHT, 58, 72, 46, 96, 112, 1, 34}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 16), PAT(15)},
+    {"PHONK KIT", {DK_80, 56, 80, 70, 84, 118, 0, 104}, {0, 100, 127, 100}, 0, 0, FX(24, 0, 0, 12), PAT(15)},
+    {"SOUL KIT", {DK_DEEP, 58, 52, 58, 70, 108, 1, 18}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 24), PAT(14)},
 };
 
 static const engine_t ENG_DRUM = {

@@ -419,11 +419,15 @@ static void ui_leds(void)
         led_put(nl, panel.btn[FAM_BTN[fam]], 1);
     if ((k = arp_led()) != 2u && (!ui.layer || layer_btn() != B_ARP))
         led_put(nl, panel.btn[B_ARP], FAM_BTN[fam] == B_ARP ? !k : (int)k);   /* (on ARP's page: dark flashes) */
+    if (rpt_on && !ui.layer && rpt_takes(TSEL))         /* DEAF REPEAT: lit while it is on; a key repeating: with the beat */
+        led_put(nl, panel.btn[B_ARP], !rpt_held || beat_pos < beat_samples() / 2u);
     if (!ui.layer && (perf_latched || perf_k[0] || perf_k[1] || perf_k[2] || perf_k[3]))
         led_put(nl, panel.btn[B_FX], 1);                /* FX LATCH: lit while an effect or a macro is on */
     if (ui.layer)                                       /* the layer's button breathes while its map is up */
         led_put(nb, panel.btn[layer_btn()], 1);
     led_put(nl, panel.btn[B_REC], song.rec != 0u && ui.layer != LAYER_REC);   /* (its layer: it breathes) */
+    if (lp_st == LP_WAIT && !ui.layer)                  /* DEAF CHORD LOOP: it breathes until the take starts */
+        led_put(nb, panel.btn[B_REC], 1);
     k = oct_leds();
     led_put(nl, panel.btn[B_OCTDN], (int)(k & 1u));
     led_put(nl, panel.btn[B_OCTUP], (int)((k >> 1) & 1u));
@@ -590,6 +594,60 @@ static uint32_t song_leds(void)
  * starts the transport too (live recording), except on STEP's piano roll (1.2, Discussion #133): there it arms step
  * recording and the transport stays stopped: the keys write the cursor step (seq_entry), PLAY then records live.
  * SEQ + REC explicitly selects cursor entry even while playing (step_rec_toggle). */
+/* DEAF CHORD LOOP (seq.c loop.c): REC on a chord track's HOME starts a loop, REC again closes it (from any page, its track
+ * selected). The pattern from before the take is one undo (SAVE held), and comes back by itself when nothing was played */
+static int loop_undo_ok(void) { return undo.trk == lp_trk + 1u && undo.what == (UNDO_MOT | UNDO_PAT); }
+static int loop_tap(void)                               /* 1: the tap was the loop's */
+{
+    if (lp_st && lp_trk == song.sel) {
+        if (lp_st == LP_WAIT) {
+            lp_req = LPQ_CANCEL;
+        } else {
+            lp_req = LPQ_CLOSE;
+            ui_message("CLOSES ON THE BAR");
+        }
+        return 1;
+    }
+    if (lp_st || !ui.home || TSEL->p[P_CHRD] != CH_CORAL || ((song.rec >> song.sel) & 1u) || seq_counting())
+        return 0;                                       /* (armed on a SEQ page: REC disarms, as anywhere) */
+    step_undo_take(TSEL, 0);
+    lp_trk = song.sel;
+    lp_ev = 0;
+    lp_req = LPQ_START;
+    ui.entry_open = 0;
+    ui_message(song.playing ? "LOOP: ON THE NEXT BAR" : song.g[G_CLOCK] ? "LOOP: WAITS FOR START" : "LOOP: AFTER THE COUNT");
+    return 1;
+}
+static void loop_poll(void)                             /* every pass: what became of it */
+{
+    uint32_t e = lp_ev;
+    char b[8];
+    if (!e)
+        return;
+    lp_ev &= (uint8_t)~e;
+    ui.force = 1;
+    if (e & LPE_START) {
+        motion_clear(&trk[lp_trk]);                     /* (the old pattern's automation and locks went with it) */
+        ui_message("PLAY! [REC] CLOSES IT");
+    }
+    if (e & LPE_DONE) {
+        if (loop_undo_ok())
+            motion_undo_done(&trk[lp_trk]);
+        cursor_fix();
+        b[0] = (char)('0' + lp_bars % 10u);
+        str_cpy(b + 1, lp_bars == 1u ? " BAR" : " BARS", sizeof b - 1u);
+        ui_say("LOOP ", b);
+        str_cpy(ui.msg2, "[SAVE] HOLD TO UNDO", sizeof ui.msg2);
+    }
+    if (e & LPE_EMPTY) {
+        if (loop_undo_ok())
+            undo_swap();
+        ui_message("NOTHING PLAYED");
+    }
+    if (e & LPE_CANCEL)
+        ui_message("LOOP CANCELLED");
+}
+
 static int rec_tap(void)                                /* 1: the arming changed */
 {
     uint8_t bit = (uint8_t)(1u << song.sel);
@@ -598,6 +656,8 @@ static int rec_tap(void)                                /* 1: the arming changed
         ui_message("STOP TO RECORD");
         return 0;
     }
+    if (loop_tap())                                     /* DEAF: the chord loop (said so; no double tap) */
+        return 0;
     if (!ui.home && cur_page()->graph == GR_SONG && !(song.rec & bit)) {
         ui_message("[SEQ] TO RECORD");
         return 0;
@@ -1265,12 +1325,57 @@ static void step_toggle(const track_t *t, step_t *st, const uint8_t *ch, uint32_
  * POLY its chord, MONO the chord's root. MENU > CONTROL > CHORD ENTRY ADD (1.2, #155): each key adds its notes to
  * the cursor step or takes them out (step_toggle), one after another with one hand, and letting go moves nothing: the
  * cursor moves by KNOB 1 (STEP) or PRESETS only, as it always could (EDIT still clears the step and moves on) */
+/* .. on a track of DEAF chords (CHRD CORAL): the chord the keys play goes in whole, as live recording keeps it (seq.c
+ * coral_enc); its chord buttons write nothing themselves. The audio side works the chord out: the step takes it as soon
+ * as it sounds, and again when it changes while the keys stay down */
+static int seq_entry_coral(track_t *t)
+{
+    uint32_t ti = trk_index(t) % NTRK, i, held = 0, f;
+    static uint32_t seen;                              /* the chord's serial written last */
+    int ix;
+    if (t->p[P_CHRD] != CH_CORAL || drum_track(t) || (ui_prefs2 & (PREF_CHORD_ADD >> 16)))
+        return 0;
+    for (i = 0; i < 27u; i++)
+        held |= ((fm1_in.notes & ~kb_layer) >> i & 1u) && deaf_key_role(coral[ti].cfg.algo, (int)i, &ix) == DEAF_ROLE_ROOT;
+    if (held && !ui.entry_open) {
+        ui.entry_open = 1;
+        seen = coral[ti].out.serial - 1u;
+        follow_hold();
+        step_undo_take(t, 0);
+    }
+    if (ui.entry_open && held && coral_n[ti] && coral[ti].out.serial != seen) {
+        step_t next;
+        deaf_chord_out_t o;
+        uint8_t nt[4], mark;
+        f = motion_guard();                            /* (the audio side holds still: the chord and the step, whole) */
+        next = t->step[ui.cursor];
+        o = coral[ti].out;
+        seen = o.serial;
+        o.n = coral_n[ti] < DEAF_MAX_NOTES ? coral_n[ti] : DEAF_MAX_NOTES;
+        memcpy(o.note, coral_on[ti], o.n);             /* (as VOICING has it) */
+        next.n = (uint8_t)coral_enc(&o, nt, &mark);
+        memcpy(next.note, nt, 4u);
+        if (next.n < 4u)
+            next.note[3] = mark;
+        next.time = ST_NOTE;
+        t->step[ui.cursor] = next;
+        last_note = o.note[0];
+        motion_unguard(f);
+        motion_undo_done(t);
+        ui.force = 1;
+    }
+    if (ui.entry_open && !(fm1_in.notes & ~kb_layer))
+        cursor_set(ui.cursor + 1);
+    return 1;
+}
 static void seq_entry(uint32_t pressed)
 {
     track_t *t = TSEL;
     uint32_t cursor = ui.cursor, f;
     step_t next = t->step[cursor], *st = &next;     /* prepare off-line, publish one coherent step */
     uint32_t k, add = (ui_prefs2 & (PREF_CHORD_ADD >> 16)) != 0u, done = 0;
+    if (seq_entry_coral(t))
+        return;
     for (k = 0; k < 27u; k++) {
         uint8_t ch[CHORD_MAX];
         int32_t r;
@@ -1402,6 +1507,18 @@ static int layer_allowed(void);
 static uint32_t ly_bit(uint32_t l);
 static void layer_lock_input(uint32_t pressed);
 
+/* DEAF REPEAT (seq.c repeat.c): the rates' names, when ARP went down, and a knob's turn while it repeats */
+static const char RPT_NAME[RPT_NRATE][5] = {"1/4", "1/8", "1/8T", "1/16", "16T", "1/32", "32T", "1/64"};
+static uint32_t rpt_t0;
+static int rpt_turn(int32_t s)
+{
+    if (!(rpt_mom || (rpt_on && rpt_held)))
+        return 0;
+    rpt_rate = (uint8_t)clamp((int32_t)rpt_rate + (s > 0 ? 1 : -1), 0, (int32_t)RPT_NRATE - 1);
+    ui_say("REPEAT ", RPT_NAME[rpt_rate]);
+    return 1;
+}
+
 /* a page button let go (they act on release; a layer's own button: layer_gesture). 1: it acted (EDIT on STEP, USER,
  * PROJECT, AUTOMATION) instead of opening a page */
 static int page_tap(uint32_t b)
@@ -1415,6 +1532,13 @@ static int page_tap(uint32_t b)
     }
     if (b != B_SCL)
         coral_ed_f = 0;
+    if (b == B_ARP && rpt_takes(TSEL) && fm1_ms - rpt_t0 < 400u && FAM_BTN[cur_fam()] != B_ARP) {   /* DEAF: a tap on a DRUM track */
+        rpt_on = !rpt_on;                               /* (ARP held, or a track with its ARP on: the ARP page) */
+        ui_say("REPEAT ", rpt_on ? RPT_NAME[rpt_rate % RPT_NRATE] : "OFF");
+        if (rpt_on)
+            str_cpy(ui.msg2, "HOLD A DRUM KEY", sizeof ui.msg2);
+        return 1;
+    }
     if (b == B_EDIT && detail_on()) {                    /* DETAIL (1.5.1): the step's CHANCE RATCH NUDGE VEL back */
         if (chain_busy())
             ui_message("STOP TO EDIT");
@@ -1577,6 +1701,11 @@ static void ui_input(void)
     if (!ui.menu)
         usb_serial_apply();                             /* (MENU > USB SERIAL: when the menu has closed) */
     settings_later_poll();                              /* (#197: LIST / FAV written once the view is left or idle) */
+    if (rpt_mom && (notes || rpt_held))
+        ui.pg_down &= (uint16_t)~(1u << panel.btn[B_ARP]);   /* DEAF REPEAT (it repeated: its release does nothing else) */
+    if (rpt_mom && !((fm1_in.buttons >> panel.btn[B_ARP]) & 1u))
+        rpt_mom = 0;                                    /* ARP let go */
+    loop_poll();                                        /* DEAF CHORD LOOP: started, closed, .. */
     follow_poll();                                      /* (1.6, #242: SEQ's roll follows the play position) */
     if (scr_input(pressed, notes))                      /* MENU > SCREEN OFF: dark, or the wake gesture: swallowed */
         return;                                         /* (before the buttons' timers: no tap or hold after it) */
@@ -1695,6 +1824,8 @@ static void ui_input(void)
     }
     if (save == BT_HOLD && chain_busy())
         ui_message("STOP TO UNDO");
+    else if (save == BT_HOLD && lp_st)                       /* DEAF: not inside a loop's take */
+        ui_message("CLOSE THE LOOP FIRST");
     else if (save == BT_HOLD)                                /* SAVE held: undo the last sound load */
         undo_swap();
     else if (save == BT_TAP && !ui.confirm)             /* SAVE acts on release (a hold is the undo) */
@@ -1804,6 +1935,10 @@ static void ui_input(void)
         default:                                        /* page buttons (GLO SCL ENV LFO EDIT ARP): when let go */
             if (!lay)                                   /* (with FX held: swallowed) */
                 ui.pg_down |= (uint16_t)(1u << id);
+            if (!lay && b == B_ARP) {                   /* DEAF: held on a DRUM track, its keys repeat */
+                rpt_t0 = fm1_ms;
+                rpt_mom = (uint8_t)rpt_takes(TSEL);
+            }
             break;
         }
     }
@@ -1851,7 +1986,7 @@ static void ui_input(void)
     if (!lay && (s = panel_enc(EN_ALGO)) != 0 && coral_home()) {   /* DEAF: CoralFlower's ALGORITHM: the chord algorithm */
         uint32_t a = (uint32_t)clamp((int32_t)coral_algo_i() + (s > 0 ? 1 : -1), 0, 3);
         chord_cfg_c = (uint8_t)((chord_cfg_c & ~3u) | a);
-        settings_save();
+        settings_later();
         ui.force = 1;
     } else if (!lay && s != 0)                     /* ALGORITHM: the selected track, on every page */
         track_select((uint32_t)clamp((int32_t)song.sel + (s > 0 ? 1 : -1), 0, NTRK - 1));
@@ -1887,6 +2022,10 @@ static void ui_input(void)
         uint64_t held;
         if ((s = panel_enc(EN_K1 + k)) == 0)
             continue;
+        if (rpt_turn(s)) {                              /* DEAF REPEAT: its rate (ARP held: its release opens nothing) */
+            ui.pg_down &= (uint16_t)~(1u << panel.btn[B_ARP]);
+            continue;
+        }
         if (mom_down())                                 /* (LFO + a knob, MOMENTARY or not: LFO's release opens no page) */
             ui.pg_down &= (uint16_t)~(1u << panel.btn[B_LFO]);
         if ((held = lock_held()) != 0u) {               /* a step held on STEP: KNOB k locks (parameter locks) */
@@ -1924,20 +2063,19 @@ static void ui_input(void)
                 f.bass = (uint8_t)clamp((int32_t)f.bass + dd, 0, 3);
             }
             coral_form_put(bi, &f);
-            settings_save();
+            settings_later();
             ui.force = 1;
         } else if (coral_home()) {                      /* DEAF: QUANTIZE (own), KEY SCALE GLIDE (the track's) */
             if (k == 0u) {
                 uint32_t q = coral_qnt_ui();
                 q = (uint32_t)clamp((int32_t)q + (s > 0 ? 1 : -1), 0, 2);
                 chord_cfg_c = (uint8_t)((chord_cfg_c & ~0x0Cu) | (q == 1u ? 0u : q == 2u ? 1u : 2u) << 2);
-                settings_save();
+                settings_later();
             } else {
                 static const uint8_t ID[4] = {0, P_ROOT, P_SCALE, P_GLIDE};
                 int16_t *vp = &TSEL->p[ID[k]];
                 const param_desc_t *d = &TP[ID[k]];
                 *vp = (int16_t)param_turn(d, *vp ? *vp : (ID[k] == P_SCALE ? 1 : 0), accel(EN_K1 + k, s, d->fmt == F_ENUM ? 0 : d->max - d->min));
-                if (ID[k] != P_GLIDE) settings_save();
             }
         } else if (ui.home) {
             int16_t *vp;

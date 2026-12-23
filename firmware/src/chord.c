@@ -17,6 +17,7 @@ enum { CH_OFF, CH_DIA3, CH_DIA7, CH_MAJ, CH_MIN, CH_DOM7, CH_MAJ7, CH_MIN7, CH_S
        CH_CORAL /* DEAF: CoralFlower's chord engine (deaf_chord.c, seq.c coral_key); chord_make treats it as no chord */ };
 enum { VC_CLOSE, VC_OPEN, VC_INV1, VC_INV2, VC_BASS,
        VC_STRUP, VC_STRUD /* DEAF: CHRD = CORAL only: the chord strummed up / down (seq.c coral_key); else as CLOSE */ };
+_Static_assert(CH_CORAL == CHRD_CORAL, "voice.c trk_vmode names CHRD CORAL by its number");
 #define CHORD_MAX 4u
 #define MCHORD_N 24u                     /* MIDI notes held as chords at once (more: their root alone) */
 
