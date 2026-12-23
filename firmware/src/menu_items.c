@@ -17,11 +17,11 @@
  * nothing of theirs is in the settings record (MI_PROJECT: menu_get / menu_put read and write song.g) */
 enum { MI_COLOR, MI_STYLE, MI_LARGE, MI_ANIM, MI_LEDS, MI_SCROFF, MI_SCOPE, MI_HOME, MI_HOLD, MI_ACCEL, MI_LATCH, MI_BPMLOCK, MI_SCLLED,
        MI_PREVIEW, MI_CHADD, MI_SELECT, MI_LOWCUT, MI_USB,
-       MI_CLICK, MI_CLKLVL, MI_COUNTIN, MI_TUNE, MI_MIDIIN, MI_TCH1, MI_TCH2, MI_TCH3, MI_TCH4, MI_MFOLLOW, MI_SCRWAKE, MI_LCLEAR, MI_STRUM, MI_BASSOCT, MI_VOICING, MI_SERIAL, MI_RESTORE, MI_HELP,
+       MI_CLICK, MI_CLKLVL, MI_COUNTIN, MI_TUNE, MI_PUMP, MI_PUMPREL, MI_MIDIIN, MI_TCH1, MI_TCH2, MI_TCH3, MI_TCH4, MI_MFOLLOW, MI_SCRWAKE, MI_LCLEAR, MI_STRUM, MI_BASSOCT, MI_VOICING, MI_LEVELS, MI_HUMAN, MI_CHOKE, MI_SERIAL, MI_RESTORE, MI_HELP,
 #if FELUCCA_CPU2
        MI_CPU2,                                        /* (not in a FELUCCA_CPU2=0 build: core.h) */
 #endif
-       MI_CLRALL, MI_PANEL, MI_INFO, MI_ABOUT, MI_COUNT };
+       MI_CLRALL, MI_PANEL, MI_INFO, MI_ABOUT, MI_FEEL0, MI_FEEL1, MI_FEEL2, MI_FEEL3, MI_COUNT };
                                                        /* (1.1: the metronome's rows in AUDIO; 1.2: RESTORE LAST in
                                                         * SYSTEM, SCALE LEDS STEP PREVIEW CHORD ENTRY in CONTROL, SCOPE in
                                                         * DISPLAY, TUNE in AUDIO, MIDI IN in MIDI, INFO in SYSTEM;
@@ -37,26 +37,27 @@ enum { MI_COLOR, MI_STYLE, MI_LARGE, MI_ANIM, MI_LEDS, MI_SCROFF, MI_SCOPE, MI_H
 static int menu_valued(uint32_t row) { return row < MI_VALUES && row != MI_LCLEAR; }   /* (a row with a value) */
 #define MI_PROJECT(row) ((row) == MI_TUNE || ((row) >= MI_MIDIIN && (row) <= MI_TCH4))   /* the project's values (song.g,
                                                                                          * song.mch), not settings */
+#define MI_FEELS 4u                                    /* DEAF: the FEEL rows MI_FEEL0 .. +3: OCT+ asks, then feel_apply */
 #define MI_TCH(row) ((row) >= MI_TCH1 && (row) <= MI_TCH4)   /* 1.5.5 (#202): T1..T4 CHANNEL, MIDI IN TRACK's */
 static const char *const MI_NAME[MI_COUNT] = {"COLOR", "STYLE", "LARGE", "ANIM", "LEDS", "SCREEN OFF", "SCOPE", "HOME", "HOLD", "KNOB ACCEL",
                                               "FX LATCH", "BPM LOCK", "SCALE LEDS", "STEP PREVIEW", "CHORD ENTRY", "SELECT",
-                                              "SPEAKER EQ", "USB LEVEL", "CLICK", "CLICK LEVEL", "COUNT-IN", "TUNE",
+                                              "SPEAKER EQ", "USB LEVEL", "CLICK", "CLICK LEVEL", "COUNT-IN", "TUNE", "PUMP", "PUMP REL",
                                               "MIDI IN", "T1 CHANNEL", "T2 CHANNEL", "T3 CHANNEL", "T4 CHANNEL",
-                                              "AUTO SELECT", "SCREEN WAKE", "LEARN CLEAR", "STRUM", "BASS OCT", "VOICING", "USB SERIAL", "RESTORE LAST", "HELP",
+                                              "AUTO SELECT", "SCREEN WAKE", "LEARN CLEAR", "STRUM", "BASS OCT", "VOICING", "16 LEVELS", "HUMANIZE", "CHOKE", "USB SERIAL", "RESTORE LAST", "HELP",
 #if FELUCCA_CPU2
                                               "2ND CORE",
 #endif
                                               "CLEAR ALL", "CALIBRATION", "INFO",
-                                              "ABOUT"};
+                                              "ABOUT", "TRAP", "BOOM BAP", "LO-FI", "DRILL"};
 /* 1.0.5: the MENU's tabs (ui_menu.c: ALGORITHM steps between them, PRESETS among one tab's rows; the editor gets a
  * row's tab after its MENU_DESC reply). A tab's rows follow each other in MI order (tests/ui_test.c checks it); at
  * most MTAB_ROWS each (the page does not scroll: ui_menu.c fits them; 1.2: 7, the rows of such a tab 21 px; 1.3: 8,
  * 18 px). A new row
  * joins a tab here. Tabs are in the order the device shows them; a tab's index is what the editor is told, not an id
  * (1.2: MIDI came in before SYSTEM, SYSTEM's index 3 -> 4) */
-enum { MTAB_DISPLAY, MTAB_CONTROL, MTAB_AUDIO, MTAB_MIDI, MTAB_SYSTEM, MTAB_CHORD, MTAB_COUNT };   /* (DEAF: CHORD, last: the editor's tab indexes stay) */
+enum { MTAB_DISPLAY, MTAB_CONTROL, MTAB_AUDIO, MTAB_MIDI, MTAB_SYSTEM, MTAB_CHORD, MTAB_FEEL, MTAB_COUNT };   /* (DEAF: CHORD, last: the editor's tab indexes stay) */
 #define MTAB_ROWS 8u
-static const char *const MTAB_NAME[MTAB_COUNT] = {"DISPLAY", "CONTROL", "AUDIO", "MIDI", "SYSTEM", "CHORD"};
+static const char *const MTAB_NAME[MTAB_COUNT] = {"DISPLAY", "CONTROL", "AUDIO", "MIDI", "SYSTEM", "DEAF", "FEEL"};
 static const uint8_t MI_TAB[MI_COUNT] = {
     MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY, MTAB_DISPLAY,   /* COLOR STYLE LARGE ANIM LEDS */
     MTAB_DISPLAY,                                                           /* SCREEN OFF (1.1.5) */
@@ -69,18 +70,20 @@ static const uint8_t MI_TAB[MI_COUNT] = {
     MTAB_AUDIO, MTAB_AUDIO, MTAB_AUDIO, MTAB_AUDIO, MTAB_AUDIO,             /* SPEAKER EQ, USB LEVEL, CLICK, CLICK LEVEL,
                                                                              * COUNT-IN */
     MTAB_AUDIO,                                                             /* TUNE (1.2) */
+    MTAB_AUDIO, MTAB_AUDIO,                                                 /* PUMP, PUMP REL (DEAF) */
     MTAB_MIDI,                                                              /* MIDI IN (1.2) */
     MTAB_MIDI, MTAB_MIDI, MTAB_MIDI, MTAB_MIDI,                             /* T1..T4 CHANNEL (1.5.5) */
     MTAB_MIDI,                                                              /* AUTO SELECT (1.5.5) */
     MTAB_MIDI,                                                              /* SCREEN WAKE (1.5.5: DISPLAY is full) */
     MTAB_MIDI,                                                              /* LEARN CLEAR (1.5) */
-    MTAB_CHORD, MTAB_CHORD, MTAB_CHORD,                                     /* STRUM, BASS OCT, VOICING (DEAF) */
+    MTAB_CHORD, MTAB_CHORD, MTAB_CHORD, MTAB_CHORD, MTAB_CHORD, MTAB_CHORD, /* STRUM, BASS OCT, VOICING, 16 LEVELS, HUMANIZE, CHOKE (DEAF) */
     MTAB_SYSTEM, MTAB_SYSTEM, MTAB_SYSTEM,                                  /* USB SERIAL, RESTORE LAST, HELP (1.5) */
 #if FELUCCA_CPU2
     MTAB_SYSTEM,                                                            /* 2ND CORE (1.6.1) */
 #endif
     MTAB_SYSTEM,                                                            /* CLEAR ALL (1.8, #266) */
     MTAB_SYSTEM, MTAB_SYSTEM, MTAB_SYSTEM,                                  /* CALIBRATION, INFO (1.2), ABOUT */
+    MTAB_FEEL, MTAB_FEEL, MTAB_FEEL, MTAB_FEEL,                             /* TRAP, BOOM BAP, LO-FI, DRILL (DEAF: one move sets a style) */
 };
 /* TUNE: the project's tuning in cents (G_TUNE, -50..+50); as a row its values 0..TUNE_N - 1 (value - TUNE_MIN). The
  * editor gets it as a number (EDM_INT: the cents, min..max, its unit) */
@@ -146,7 +149,7 @@ static const char *const SCROFF_N[5] = {"NEVER", "5 MIN", "15 MIN", "30 MIN", "6
 static const char *const ANIM_N[3] = {"ON", "OFF", "IDLE"};
 static const uint8_t ANIM_ORD[3] = {1, 0, 2};          /* (a value's place in the menu's order, and back: its own inverse) */
 /* 1.3 (Discussions #112, #134): what HOME shows under its cards (ui.c ui_home_view): the scope, or the four tracks */
-static const char *const HOME_N[HV_COUNT] = {"SCOPE", "TRACKS", "LEVELS", "RANGE", "RANGE LOW", "RANGE OFF"};   /* (1.5, #134: LEVELS) */
+static const char *const HOME_N[HV_COUNT] = {"DECK", "TRACKS", "LEVELS", "RANGE", "RANGE LOW", "RANGE OFF", "SCOPE"};   /* (1.5, #134: LEVELS) */
 
 /* MENU > USB SERIAL (#67). The serial console is a developer tool (README: FELUCCA_CDC). ON (the default) presents it,
  * the descriptors byte for byte as before; OFF re-enumerates as audio + MIDI only, device class 0 (the bytes of a
@@ -189,7 +192,7 @@ static uint32_t menu_n(uint32_t row)
     return row == MI_COLOR ? palette_n() : row == MI_LOWCUT || (row >= MI_CLICK && row <= MI_COUNTIN) ? 3u :
            row == MI_HOLD ? 4u : row == MI_LEDS ? LEDS_ROWS : row == MI_SCROFF ? NELEM(SCROFF_N) :
            row == MI_TUNE ? TUNE_N : row == MI_MIDIIN ? NELEM(N_ROUTE) : MI_TCH(row) ? MCH_N : row == MI_ANIM ? 3u : row == MI_HOME ? HV_COUNT :
-           row == MI_SELECT ? SEL_N : row == MI_STRUM ? 6u : row == MI_BASSOCT ? 7u : 2u;
+           row == MI_SELECT ? SEL_N : row == MI_PUMP ? 11u : row == MI_PUMPREL ? 6u : row == MI_STRUM ? 6u : row == MI_BASSOCT ? 7u : row == MI_LEVELS ? 9u : row == MI_HUMAN ? 11u : row == MI_CHOKE ? 3u : 2u;
 }
 static uint32_t menu_get(uint32_t row)
 {
@@ -209,6 +212,11 @@ static uint32_t menu_get(uint32_t row)
     case MI_STRUM: return chord_strum_c == 0u ? 2u : chord_strum_c < 3u ? chord_strum_c - 1u : chord_strum_c < 6u ? chord_strum_c : 2u;   /* 20 30 40 60 80 120 */
     case MI_BASSOCT: return (uint32_t)(chord_bass_oct() + 3);
     case MI_VOICING: return chord_shell();
+    case MI_LEVELS: return levels_c < 9u ? levels_c : 0u;
+    case MI_HUMAN: return human_c < 11u ? human_c : 0u;
+    case MI_CHOKE: return choke_c < 3u ? choke_c : 0u;
+    case MI_PUMP: return pump_depth_c < 11u ? pump_depth_c : 0u;
+    case MI_PUMPREL: return pump_rel_c ? (pump_rel_c - 1u) % 6u : 2u;
     case MI_CLICK: case MI_CLKLVL: case MI_COUNTIN: return rp_get(row - MI_CLICK);
     case MI_TUNE: return (uint32_t)(clamp(song.g[G_TUNE], TUNE_MIN, TUNE_MIN + (int32_t)TUNE_N - 1) - TUNE_MIN);
     case MI_MIDIIN: return (uint32_t)clamp(song.g[G_ROUTE], 0, (int32_t)NELEM(N_ROUTE) - 1);
@@ -246,6 +254,26 @@ static const char *menu_vname(uint32_t row, uint32_t v)
         return N[v % 7u];
     }
     case MI_VOICING: return v ? "SHELL" : "FULL";
+    case MI_HUMAN: {                                   /* how loose the steps play: late by up to 1/8 of a step, a little off in velocity */
+        static const char *const N[11] = {"OFF", "10 %", "20 %", "30 %", "40 %", "50 %", "60 %", "70 %", "80 %", "90 %", "100 %"};
+        return N[v % 11u];
+    }
+    case MI_CHOKE: {                                   /* which drums cut each other off (a drum track's lanes) */
+        static const char *const N[3] = {"HATS", "OFF", "HATS+SNR"};
+        return N[v % 3u];
+    }
+    case MI_LEVELS: {                                  /* a drum track's keys play one lane at 27 levels of volume (seq.c key_on) */
+        static const char *const N[9] = {"OFF", "KICK", "SNARE", "CLAP", "HAT", "OPEN HAT", "TOM", "RIM", "BELL"};
+        return N[v % 9u];
+    }
+    case MI_PUMP: {                                    /* the kick ducks the chords and bass: OFF, then 10 .. 100 % */
+        static const char *const N[11] = {"OFF", "10 %", "20 %", "30 %", "40 %", "50 %", "60 %", "70 %", "80 %", "90 %", "100 %"};
+        return N[v % 11u];
+    }
+    case MI_PUMPREL: {                                 /* how long they take to come back */
+        static const char *const N[6] = {"60 MS", "100 MS", "150 MS", "220 MS", "320 MS", "450 MS"};
+        return N[v % 6u];
+    }
     case MI_LEDS: return LEDS_ROW_N[v % LEDS_ROWS];
     case MI_MIDIIN: return N_ROUTE[v % NELEM(N_ROUTE)];
     case MI_TCH1: case MI_TCH2: case MI_TCH3: case MI_TCH4: {   /* "1".."16", OMNI, OFF */
@@ -270,6 +298,42 @@ static const char *menu_vname(uint32_t row, uint32_t v)
  * USB SERIAL when the menu has closed (usb_serial_apply). Saved by the caller (menu_close, the editor). TUNE and MIDI IN:
  * the project's values, as their page knobs set them up to 1.1.5 (voice.c reads TUNE, seq.c events_block ROUT's change);
  * kept with the project (PROJECT SAVE, the autosave), not by settings_save */
+/* FEEL (DEAF, MENU > FEEL): a style in one move, the way a hip-hop session starts: the tempo, the swing, PUMP, and a sound
+ * on each of the four tracks as a fresh start has them (T1 the chord keys, T2 the bass under them, T3 the drums, T4 a lead), the bass and the drums with their pattern. The chord track stays a chord track (its CHRD is not touched). Nothing of the project's format
+ * changes: it only sets what the user could set by hand (apply_preset_to, pat_load, song.g). Swing is the MPC's:
+ * SWG 40 is 58 %, 60 is 62 % (50 + SWG * 0.2). The sounds are looked up by name (a name that is gone: the track keeps
+ * its sound), so a preset list that grows does not move them */
+typedef struct { const char *name; uint8_t bpm, swg, pump; uint8_t eng[NTRK]; const char *snd[NTRK]; } feel_t;
+static const feel_t FEELS[MI_FEELS] = {
+    {"TRAP", 140, 0, 0, {0, 0, ENGI_DRUM, 0}, {"SOFT PAD", "808 BASS", "TRAP KIT", "WEST LEAD"}},
+    {"BOOM BAP", 90, 40, 0, {0, 0, ENGI_DRUM, 0}, {"DUST KEYS", "BOOM BASS", "BOOMBAP KIT", "SOUL BRASS"}},
+    {"LO-FI", 78, 60, 3, {0, 0, ENGI_DRUM, 0}, {"DUST KEYS", "BOOM BASS", "DUST KIT", "DUST PAD"}},
+    {"DRILL", 142, 0, 0, {0, 0, ENGI_DRUM, 0}, {"DUST PAD", "808 GLIDE", "DRILL KIT", "TRAP PLUCK"}},
+};
+static void feel_apply(uint32_t style)
+{
+    const feel_t *f = &FEELS[style % MI_FEELS];
+    uint32_t i, k;
+    for (i = 0; i < NTRK; i++) {
+        track_t *t = &trk[i];
+        const engine_t *e = ENGINES[f->eng[i]];
+        for (k = 0; k < e->npresets && !str_eq(e->presets[k].name, f->snd[i]); k++)
+            ;
+        if (k == e->npresets)
+            continue;
+        if (t->eng_req != f->eng[i])
+            set_engine_of(t, f->eng[i]);
+        apply_preset_to(t, k);
+        if ((i == 1u || i == 2u) && e->presets[k].pat && e->presets[k].pat <= NPATTERNS)   /* the bass (T2) and the drums (T3) bring their pattern */
+            pat_load(t, (uint32_t)e->presets[k].pat - 1u);
+    }
+    song.g[G_BPM] = f->bpm;
+    song.g[G_SWING] = f->swg;
+    pump_depth_c = f->pump;
+    sync_reload = 1;
+    ui_message(f->name);
+    ui.force = 1;
+}
 static void menu_put(uint32_t row, uint32_t v)
 {
     const menu_flag_t *f = menu_flag(row);
@@ -308,6 +372,11 @@ static void menu_put(uint32_t row, uint32_t v)
     case MI_STRUM:                                     /* (read where the chords are played: seq.c; saved with the settings) */
         chord_strum_c = (uint8_t)(v == 2u ? 0u : v < 2u ? v + 1u : v < 6u ? v : 0u);
         break;
+    case MI_PUMP: pump_depth_c = (uint8_t)(v < 11u ? v : 0u); break;   /* (read every block: fx.c pump_block; saved with the settings) */
+    case MI_PUMPREL: pump_rel_c = (uint8_t)((v < 6u ? v : 2u) + 1u); break;
+    case MI_HUMAN: human_c = (uint8_t)(v < 11u ? v : 0u); break;
+    case MI_CHOKE: choke_c = (uint8_t)(v < 3u ? v : 0u); break;
+    case MI_LEVELS: levels_c = (uint8_t)(v < 9u ? v : 0u); break;
     case MI_VOICING: chord_cfg_c = (uint8_t)((chord_cfg_c & ~CHORD_SHELL) | (v ? CHORD_SHELL : 0u)); break;
     case MI_BASSOCT: {
         int32_t o = (int32_t)(v < 7u ? v : 3u) - 3;

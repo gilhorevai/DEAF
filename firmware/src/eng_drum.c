@@ -14,7 +14,7 @@
  * cymbals) or a model kit (80 10 66 55 77, 1.5.6 DEEP TIGHT PERC: every lane that kit's own piece, drum_voice.c DV_KIT; KICK does not
  * apply). Its stored values 1..3 were HAND CYM H+CYM (STD with CONGA CLAVE / CYM on lanes 6..8) until 1.0.4: they
  * play 66 10 77 now (DK_PLAYS), and whatever stores them lands there (params.c enum_orig, param_fit: the knob
- * steps over them, the editor's SET, projects, user presets, motion). KICK the kick (PUNCH, ROUND). TUNE (64: as
+ * steps over them, the editor's SET, projects, user presets, motion). KICK the kick (PUNCH, ROUND, or a real one: CLEAN BUZZ DAMP OLD, on any kit). TUNE (64: as
  * designed, +-12 semitones), TONE, DECY and SNAP (each lane's extra: the kick's drive, the snare's snappiness,
  * the clap's spread, the hats' noise, the toms' bend, the rim's drive, the bell's strike) move every lane from its designed value. ACC
  * is the accent at full velocity (velocity scales it), DRV a soft clip on every hit (x1..x4, level kept).
@@ -38,15 +38,15 @@
 
 /* 1.5.6 (Discussion #216): DEEP TIGHT PERC (9..11), kits put together from the five's pieces (drum_voice.c DV_KIT),
  * appended. Firmware before 1.5.6 clamps 9..11 to 8 (77) when it loads them (param_fit) */
-enum { DK_STD, DK_HAND, DK_CYM, DK_HCYM, DK_80, DK_10, DK_66, DK_55, DK_77, DK_DEEP, DK_TIGHT, DK_PERC, DK_COUNT };   /* (stored values) */
+enum { DK_STD, DK_HAND, DK_CYM, DK_HCYM, DK_80, DK_10, DK_66, DK_55, DK_77, DK_DEEP, DK_TIGHT, DK_PERC, DK_TRAP, DK_BOOM, DK_TRAP2, DK_COUNT };   /* (stored values) */
 /* the kit a stored KIT value plays: HAND CYM H+CYM (retired after 1.0.4) -> 66 (a conga on TOM), 10 (a cymbal on
  * BELL), 77 (claves on RIM, a cymbal on BELL) */
 static const uint8_t DK_PLAYS[DK_COUNT] = {DK_STD, DK_66, DK_10, DK_77, DK_80, DK_10, DK_66, DK_55, DK_77, DK_DEEP,
-                                           DK_TIGHT, DK_PERC};
+                                           DK_TIGHT, DK_PERC, DK_TRAP, DK_BOOM, DK_TRAP2};
 static uint32_t drum_kit_plays(int32_t v) { return DK_PLAYS[clamp(v, 0, DK_COUNT - 1)]; }
 /* the model kits' pieces where a lane plays another than its own (the lane's name): 1 TOM -> CONGA, 2 RIM -> CLAVE,
- * 4 BELL -> CYM */
-static const uint8_t DK_SWAP[DV_NKIT] = {0, 4, 1, 0, 2 | 4, 4, 0, 1 | 2};
+ * 4 BELL -> CYM; DEAF TRAP kits: 8 TOM -> a second snare (SNR 2), 16 RIM -> a second clap (CLAP2) */
+static const uint8_t DK_SWAP[DV_NKIT] = {0, 4, 1, 0, 2 | 4, 4, 0, 1 | 2, 8 | 16, 4, 8 | 16};
 static const uint8_t DV_TYPE_LANE[DVT_COUNT] = {
     DV_KICK, DV_KICK, DV_SNARE, DV_CLAP, DV_HATC, DV_HATO, DV_TOM, DV_TOM, DV_RIM, DV_RIM, DV_BELL, DV_BELL,
 };
@@ -70,8 +70,8 @@ ENG_MEM_FITS("DRUM", sizeof(drum_lane_t) * DV_NLANE);
 static uint8_t drum_mute[NPART];
 
 /* 1..3 named as the kit they play: aliases, never shown or offered (EDITOR_PROTOCOL.md: retired values) */
-static const char *const N_DRUM_KIT[] = {"STD", "66", "10", "77", "80", "10", "66", "55", "77", "DEEP", "TIGHT", "PERC"};
-static const char *const N_DRUM_KICK[] = {"PUNCH", "ROUND"};
+static const char *const N_DRUM_KIT[] = {"STD", "66", "10", "77", "80", "10", "66", "55", "77", "DEEP", "TIGHT", "PERC", "TRAP", "BOOM", "TRAP2"};
+static const char *const N_DRUM_KICK[] = {"PUNCH", "ROUND", "CLEAN", "BUZZ", "DAMP", "OLD"};   /* (CLEAN..OLD: real kicks, assets/kicks-cc0) */
 
 /* General MIDI notes 35..81 -> the drum (DVT_*; DVT_PUNCH: the kick KICK picks) and semitones from its
  * designed pitch */
@@ -92,6 +92,8 @@ static uint32_t drum_gm(const int16_t *p, uint32_t note, int32_t *st)
     uint32_t n = note >= 35u && note <= 81u ? note : 36u + (note + 120u - 36u) % 12u, t = (uint32_t)DRUM_GM[n - 35u][0];
     uint32_t kit = drum_kit_plays(p[P_E0]);           /* STD, the model kits */
     *st = DRUM_GM[n - 35u][1];
+    if (t == DVT_PUNCH && p[P_E6] > 1)                /* CLEAN BUZZ DAMP OLD: a real kick, on any kit */
+        return DV_KTYPE(DV_KICKKIT + (uint32_t)(p[P_E6] > 5 ? 3 : p[P_E6] - 2), 0);
     if (kit >= DK_80)
         return DV_KTYPE(kit - DK_80 + 1u, DV_TYPE_LANE[t]);
     return t == DVT_PUNCH && p[P_E6] > 0 ? DVT_ROUND : t;
@@ -127,6 +129,10 @@ static const char *drum_lane_name(const track_t *t, uint32_t l)
         return "CONGA";
     if (l == DV_RIM && (kit & 2u))
         return "CLAVE";
+    if (l == DV_TOM && (kit & 8u))
+        return "SNR 2";                                  /* DEAF TRAP kits: a second snare on the toms' keys */
+    if (l == DV_RIM && (kit & 16u))
+        return "CLAP2";                                  /* .. and a second clap on the rim's */
     return (kit & 4u) && l == DV_BELL ? "CYM" : N[l];
 }
 /* .. in two letters, the drum machine way (the grid's lane column) */
@@ -139,6 +145,10 @@ static const char *drum_lane_abbr(const track_t *t, uint32_t l)
         return "CG";
     if (l == DV_RIM && (kit & 2u))
         return "CL";
+    if (l == DV_TOM && (kit & 8u))
+        return "S2";
+    if (l == DV_RIM && (kit & 16u))
+        return "C2";
     return (kit & 4u) && l == DV_BELL ? "CY" : N[l];
 }
 
@@ -237,8 +247,17 @@ static void drum_note_on(track_t *t, voice_t *v)
                                                           * a key-off before the first block (zero-length MIDI
                                                           * notes) would end a fresh voice at env 0 in env_tick */
     dv_trigger(&L->v);
-    if (lane == DV_HATC && K[DV_HATO].v.live)            /* a closed hat chokes the open one */
+    if (lane == DV_KICK && pump_depth_c && v->vel > pump_hit)
+        pump_hit = (uint8_t)v->vel;                      /* DEAF PUMP: the kick ducks the other parts (fx.c), muted or not:
+                                                          * a muted kick is a ghost kick, the sidechain trick */
+    if (lane == DV_HATC && K[DV_HATO].v.live && choke_c != 1u)   /* a closed hat chokes the open one (MENU > DEAF > CHOKE: not with OFF) */
         dv_choke(&K[DV_HATO].v);
+    if (choke_c == 2u) {                                 /* HATS+SNR: a clap and a snare cut each other off */
+        if (lane == DV_CLAP && K[DV_SNARE].v.live)
+            dv_choke(&K[DV_SNARE].v);
+        else if (lane == DV_SNARE && K[DV_CLAP].v.live)
+            dv_choke(&K[DV_CLAP].v);
+    }
 }
 
 /* the voice's amplitude: the hit, not the ADSR (which still runs, held at full so a release never ends
@@ -324,14 +343,15 @@ static const preset_t DRUM_PRESETS[] = {
     {"DEEP KIT", {DK_DEEP, 64, 64, 64, 64, 100, 0, 0}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 28), PAT(12)},
     {"TIGHT KIT", {DK_TIGHT, 64, 64, 56, 64, 100, 0, 16}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 8), PAT(12)},
     {"PERC KIT", {DK_PERC, 64, 64, 64, 64, 100, 0, 0}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 24), PAT(12)},
-    /* DEAF hip-hop: the 80 kit, tuned down, long kick, snappy snare, a little drive; suggests the BOOMBAP pattern */
-    {"BOOMBAP KIT", {DK_80, 52, 72, 84, 80, 112, 1, 24}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 20), PAT(14)},
-    {"TRAP KIT", {DK_80, 60, 56, 52, 90, 110, 1, 40}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 12), PAT(15)},
-    {"808 KIT", {DK_80, 60, 60, 88, 60, 112, 1, 10}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 10), PAT(15)},
-    {"DUST KIT", {DK_66, 48, 40, 60, 58, 104, 0, 52}, {0, 100, 127, 100}, 0, 0, FX(10, 0, 0, 14), PAT(14)},
-    {"DRILL KIT", {DK_TIGHT, 58, 72, 46, 96, 112, 1, 34}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 16), PAT(15)},
-    {"PHONK KIT", {DK_80, 56, 80, 70, 84, 118, 0, 104}, {0, 100, 127, 100}, 0, 0, FX(24, 0, 0, 12), PAT(15)},
-    {"SOUL KIT", {DK_DEEP, 58, 52, 58, 70, 108, 1, 18}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 24), PAT(14)},
+    /* DEAF hip-hop (TRAP and BOOM: kits built for it, drum_voice.c DV_KIT); BOOMBAP suggests the BOOMBAP pattern */
+    {"BOOMBAP KIT", {DK_BOOM, 64, 64, 64, 64, 108, 0, 20}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 20), PAT(14)},
+    {"TRAP KIT", {DK_TRAP, 64, 64, 64, 64, 106, 0, 16}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 12), PAT(15)},
+    {"808 KIT", {DK_TRAP, 60, 60, 92, 56, 110, 0, 30}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 10), PAT(15)},
+    {"DUST KIT", {DK_BOOM, 56, 38, 60, 56, 104, 0, 52}, {0, 100, 127, 100}, 0, 0, FX(10, 0, 0, 14), PAT(14)},
+    {"DRILL KIT", {DK_TRAP, 58, 72, 48, 96, 112, 0, 34}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 16), PAT(15)},
+    {"PHONK KIT", {DK_TRAP, 56, 80, 70, 84, 118, 0, 104}, {0, 100, 127, 100}, 0, 0, FX(24, 0, 0, 12), PAT(15)},
+    {"SOUL KIT", {DK_BOOM, 58, 52, 58, 70, 108, 0, 18}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 24), PAT(14)},
+    {"TRAP2 KIT", {DK_TRAP2, 64, 64, 64, 64, 106, 0, 16}, {0, 100, 127, 100}, 0, 0, FX(0, 0, 0, 12), PAT(15)},   /* (a rimshot snare, a big clap) */
 };
 
 static const engine_t ENG_DRUM = {
@@ -344,7 +364,7 @@ static const engine_t ENG_DRUM = {
         {"DECY", F_PCT, 0, 127, 64, 0, 0},
         {"SNAP", F_PCT, 0, 127, 64, 0, 0},
         {"ACC", F_PCT, 0, 127, 100, 0, 0},
-        {"KICK", F_ENUM, 0, 1, 0, N_DRUM_KICK, 0},
+        {"KICK", F_ENUM, 0, 5, 0, N_DRUM_KICK, 0},
         {"DRV", F_PCT, 0, 127, 0, 0, 0},
     },
     .presets = DRUM_PRESETS,

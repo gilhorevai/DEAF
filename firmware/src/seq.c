@@ -1179,7 +1179,14 @@ static void key_on(uint32_t k, track_t *t)
         coral_key(k, t, 1);
         return;
     }
-    uint32_t n = chord_build(t, kb_note[k], kb_chord[k]), i, mc = trk_midi_ch(trk_index(t)), vel = kb_vel;
+    uint32_t n, i, mc = trk_midi_ch(trk_index(t)), vel = kb_vel;
+    if (levels_c && levels_c < 9u && drum_track(t)) {   /* DEAF 16 LEVELS: every key is the one lane, softer to the left, harder to the right */
+        kb_note[k] = DRUM_LANE_NOTE[levels_c - 1u];
+        vel = 10u + k * 117u / 26u;
+        if (vel > 127u)
+            vel = 127u;
+    }
+    n = chord_build(t, kb_note[k], kb_chord[k]);
     kb_chn[k] = 0;
     in_key = (uint8_t)(k + 1u);                     /* (the arp keeps the key: arp_add) */
     for (i = 0; i < n; i++) {
@@ -1435,6 +1442,16 @@ static int seq_miss(const track_t *t, const step_t *s, uint32_t idx)
 #define SEQ_MISS (1u << 18)     /* .. it failed: nothing plays */
 /* the RANGE view's shot per DRUM lane: KICK SNARE CLAP HAT HAT(open) TOM RIM PERC */
 static const uint8_t HFX_LANE_KIND[NLANE] = {HFX_KICK, HFX_SNARE, HFX_CLAP, HFX_HAT, HFX_HAT, HFX_PERC, HFX_PERC, HFX_PERC};
+/* DEAF HUMANIZE: a velocity a little off, up to 3 x the setting either way (30 at 100 %), 1..127 */
+static uint32_t human_vel(uint32_t v)
+{
+    int32_t d;
+    if (!human_c)
+        return v;
+    d = (int32_t)(rng() % (6u * human_c + 1u)) - (int32_t)(3u * human_c);
+    d += (int32_t)v;
+    return (uint32_t)(d < 1 ? 1 : d > 127 ? 127 : d);
+}
 static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint32_t idx, uint32_t period, uint32_t skip)
 {
     uint32_t i, j, gate = period * (uint32_t)t->p[P_SGATE] / 128u;
@@ -1488,7 +1505,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
                 continue;
         }
         nn[m] = (uint8_t)x;
-        vv[m] = (uint8_t)vel;
+        vv[m] = (uint8_t)human_vel(vel);
         sk |= ((skip >> i) & 1u) << m;
         m++;
     }
@@ -1496,7 +1513,7 @@ static __attribute__((noinline)) void seq_step(track_t *t, const step_t *s, uint
     for (i = 0; i < NLANE; i++)
         if (((s->hit & rl) >> i) & 1u) {
             nn[m] = DRUM_LANE_NOTE[i];
-            vv[m] = (uint8_t)((s->acc >> i) & 1u ? 127u : vel);
+            vv[m] = (uint8_t)human_vel((s->acc >> i) & 1u ? 127u : vel);
             sk |= ((skip >> (8u + i)) & 1u) << m;
             m++;
         }
@@ -1620,7 +1637,10 @@ static __attribute__((noinline)) uint32_t seq_time(track_t *t, uint32_t idx, uin
     uint32_t vel = (s->flags & SF_ACCENT) ? 127u : (s->vel ? s->vel : 96u);
     if (s->time != ST_NOTE || (!s->n && !s->hit) || step_ratchet(s) != 1u)
         return 0;
-    return mod_time(t, s->n ? s->note[0] : DRUM_LANE_NOTE[__builtin_ctz(s->hit) & (NLANE - 1u)], vel, period);
+    vel = mod_time(t, s->n ? s->note[0] : DRUM_LANE_NOTE[__builtin_ctz(s->hit) & (NLANE - 1u)], vel, period);
+    if (human_c)                                    /* DEAF HUMANIZE: late by up to 1/8 of a step at 100 %, never early: the step's own time stays the beat */
+        vel += rng() % (period * human_c / 80u + 1u);
+    return vel;
 }
 
 /* the automation a track plays: its slot's while a song plays (song_chain.c lanes; 0: a silent lane, none) */

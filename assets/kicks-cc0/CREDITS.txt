@@ -1,0 +1,17 @@
+The DRUM engine's four real kicks (KICK CLEAN, BUZZ, DAMP, OLD; BOOM kit's own kick is CLEAN).
+
+Recordings: Karoryfer Samples (https://karoryfer.com/), from Big Rusty Drums, Unruly Drums and Swirly Drums, released
+under CC0 1.0 (public domain). We took them from the Stargate DAW sample pack
+(https://github.com/stargatedaw/stargate-sample-pack, karoryfer/kicks/, CC0 1.0, "free, royalty-free,
+attribution-free"), which bundles them with that licence.
+
+  CLEAN.wav  <-  karoryfer/kicks/kick_Polmuz_mod_20_clean.wav       a 20 inch kick, close-miked, dry
+  BUZZ.wav   <-  karoryfer/kicks/kick_Polmuz_mod_20_buzz.wav        the same drum with a buzzing resonance
+  DAMP.wav   <-  karoryfer/kicks/kick_Szpaderski_24_dampened.wav    a 24 inch kick with a pillow, pitched up 7 semitones
+  OLD.wav    <-  karoryfer/kicks/kick_marching_20_old.wav           an old marching bass drum
+
+Each is cut with tools/prep_kicks.py: trimmed to its onset and faded out, low-passed, resampled to 22.05 kHz mono,
+high-passed at 25 Hz, normalised to -1 dBFS, 16-bit. tools/gen_kicks.py stores them as 8-bit mu-law in the firmware
+(build/gen/deaf_kicks.h, about 29 KB).
+
+CC0 1.0: https://creativecommons.org/publicdomain/zero/1.0/ (no attribution is required; we give it anyway).

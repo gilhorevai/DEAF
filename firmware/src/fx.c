@@ -822,6 +822,55 @@ static int32_t send_c[CTL], send_d[CTL], send_r[CTL], wet[CTL], mix_l[CTL], mix_
  * perf_mute_sd) and passes DIST by (the spread of a distorted chord is its voices' clean difference). The sends
  * take b, mono, as before. SPRD 0, MONO or LEGATO: mix_part's own loop, bit for bit as before. The cost: a block's
  * clear and sum of spread_buf, the side and a wider mix loop, per part; per voice none (it picks its buffer) */
+/* DEAF PUMP: a kick ducks the parts that are not drums (chords, bass, leads), the sidechain pump of a hip-hop mix. Once a
+ * block (mix_block, before the parts, one thread): a kick struck since the last block (pump_hit, its velocity) sets the
+ * envelope p (Q16, 1 = a full-velocity hit) to its level, else p falls by PUMP_K (Q15 per block, 32 samples: exp(-0.73 ms /
+ * (release / 3)) for 60 100 150 220 320 450 ms); the gain is 1 - DEPTH x p (Q16), ramped across the block from the last
+ * one's so that the dip is smooth. The parts read pump_g0 / pump_g1 only (the second core too). DEPTH OFF (the default):
+ * nothing runs, bit for bit as before */
+static const uint16_t PUMP_K[6] = {31600, 32062, 32296, 32445, 32546, 32610};
+static uint32_t pump_p;
+static int32_t pump_g0 = 65536, pump_g1 = 65536;
+static void pump_block(void)
+{
+    pump_g0 = pump_g1;
+    if (!pump_depth_c) {
+        pump_p = 0;
+        pump_hit = 0;
+        pump_g1 = 65536;
+        return;
+    }
+    if (pump_hit) {
+        uint32_t p = (uint32_t)pump_hit * 516u;         /* 127 -> 65532 */
+        if (p > pump_p)
+            pump_p = p;
+        pump_hit = 0;
+    } else {
+        pump_p = (pump_p * PUMP_K[pump_rel_c ? (pump_rel_c - 1u) % 6u : 2u]) >> 15;
+        if (pump_p < 64u)
+            pump_p = 0;
+    }
+    {
+        uint32_t dq = pump_depth_c >= 10u ? 32768u : (uint32_t)pump_depth_c * 3277u;   /* Q15 */
+        pump_g1 = 65536 - (int32_t)((dq * pump_p) >> 15);
+    }
+}
+/* a part's block (b, and d: SPREAD's side, or 0) scaled by the gain, ramped; not on a DRUM part */
+static __attribute__((noinline)) void pump_apply(const track_t *t, int32_t *b, int32_t *d, uint32_t n)
+{
+    uint32_t i;
+    int32_t step;
+    if ((pump_g0 == 65536 && pump_g1 == 65536) || t->engine == ENGI_DRUM)
+        return;
+    step = ((pump_g1 - pump_g0) << 8) / (int32_t)n;
+    for (i = 0; i < n; i++) {
+        uint32_t g = (uint32_t)(pump_g0 + ((step * (int32_t)i) >> 8));
+        b[i] = mulq16(b[i], g);
+        if (d)
+            d[i] = mulq16(d[i], g);
+    }
+}
+
 static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_t n SM_DECL)
 {
     int32_t *d = SPREAD_BUF(t);
@@ -842,6 +891,7 @@ static __attribute__((noinline)) void mix_spread(track_t *t, int32_t *b, uint32_
     slicer_track_sd(t, b, d, n);
     if ((pf.mute >> (t - trk)) & 1u)
         perf_mute_sd((uint32_t)(t - trk), b, d, n);
+    pump_apply(t, b, d, n);                             /* DEAF PUMP */
     for (i = 0; i < n; i++) {
         int32_t x = ((b[i] >> 2) * lvl) >> 10, a = x < 0 ? -x : x, y = ((d[i] >> 2) * lvl) >> 10;
         int32_t xs = clamp(x, -xmax, xmax);
@@ -913,6 +963,7 @@ static void mix_part(track_t *t, uint32_t n SM_DECL)
         slicer_track(t, b, n);                          /* slicer.c: before the level, pan and sends */
         if ((pf.mute >> (t - trk)) & 1u)
             perf_mute((uint32_t)(t - trk), b, n);       /* perform.c: a black key in the FX layer */
+        pump_apply(t, b, 0, n);                         /* DEAF PUMP */
     }
     if (!T_SPREAD(t)) {                                /* (the mix's values read after the calls: none is held over
                                                          * them, no spill in the loop: the ISR's cost as before 1.5) */
@@ -1040,6 +1091,7 @@ static void mix_block(int32_t *out, uint32_t n)
     for (i = 0; i < n; i++)
         send_c[i] = send_d[i] = send_r[i] = mix_l[i] = mix_r[i] = 0;
     events_block(n);
+    pump_block();                                       /* DEAF PUMP: this block's gain, from the kicks events_block struck */
     perf = perf_begin(n);                               /* the FX hold layer at work (perform.c) */
 #if FELUCCA_CPU2
     uint32_t m = C1_ON() ? C1_SPLIT() & ((1u << NPART) - 1u) : 0u;

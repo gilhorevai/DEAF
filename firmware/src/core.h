@@ -421,6 +421,12 @@ struct { uint32_t magic, failed, pending; } bootguard __attribute__((section(".n
 
 /* DEAF MENU > CHORD (seq.c chord_strum_ms / chord_bass_oct; saved by settings_persist.c): the stored codes, 0 = the defaults */
 static uint8_t chord_strum_c, chord_bassoct_c;
+/* DEAF PUMP (fx.c pump_block / pump_apply, MENU > AUDIO): a kick ducks the other parts. depth 0 = OFF, then 10 % a step; rel
+ * 0 = the default 150 ms (menu: its code), else the PUMP_K index + 1; hit = the strongest kick struck since the last block
+ * (eng_drum.c: its velocity), taken and cleared by the block. Saved with the settings (settings_persist.c [13][26..27]) */
+static uint8_t pump_depth_c, pump_rel_c, pump_hit;
+static uint8_t human_c, choke_c;   /* DEAF HUMANIZE (0 OFF, 1..10: 10 % steps: seq.c) and CHOKE (0 HATS, 1 OFF, 2 HATS + SNARE / CLAP: eng_drum.c) */
+static uint8_t levels_c;     /* DEAF 16 LEVELS (MENU > DEAF): 0 OFF, else 1 + the lane every key of a DRUM track plays (seq.c key_on) */
 static uint8_t chord_cfg_c;                              /* DEAF CORAL HOME: bits 0-1 the algorithm (ALGO order), bits 2-3 the quantize (0 BASIC, 1 FULL, 2 OFF); 0 = CoralFlower's defaults */
 
 /* DEAF CORAL chord editor (CoralFlower's SEL): a chord button's form, edited. 18 buttons (Top 0..10, Side 11..17), 16 bits each,

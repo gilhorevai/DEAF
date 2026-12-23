@@ -1658,6 +1658,73 @@ static int test_display_preferences(void)
  * same tab and row; the tabs slide with ANIM ON (only their strip drawn again), snap with ANIM OFF */
 static void wdt_ms(void) { fm1_ms++; }
 static void wdt_key(void) { fm1_ms++; if (fm1_ms % 50u == 0u) fm1_in.notes = 1u; }   /* a key pressed after a moment */
+/* DEAF FEEL: MENU > FEEL, OCT+ asks, OCT+ again sets the tempo, the swing, PUMP and a sound on T1..T4 (the bass and the drums with their pattern) */
+static int test_feel(void)
+{
+    int bad = 0, ok;
+    static const char *const NAME[4] = {"TRAP", "BOOM BAP", "LO-FI", "DRILL"};
+    uint32_t i;
+    ui_power_on();
+    hold(B_HOME);
+    ui.menu_sel = MI_FEEL0; ui.menu = 1; ui.force = 1;
+    press(B_OCTUP);
+    ok = ui.confirm == CF_FEEL && ui.confirm_trk == 0u && !ui.menu;
+    press(B_OCTDN);
+    ok &= ui.confirm == CF_NONE && song.g[G_BPM] == 120;
+    bad += check("FEEL: OCT+ on TRAP (the first row) asks first, OCT- changes nothing", ok);
+    ui.menu_sel = MI_FEEL0; ui.menu = 1;
+    press(B_OCTUP); press(B_OCTUP);
+    ok = ui.confirm == CF_NONE && song.g[G_BPM] == 140 && song.g[G_SWING] == 0 && trk[2].eng_req == ENGI_DRUM &&
+         str_eq(ENG_DRUM.presets[trk[2].preset].name, "TRAP KIT") && str_eq(ENG_ANALOG.presets[trk[1].preset].name, "808 BASS") &&
+         !seq_is_empty(&trk[2]) && !seq_is_empty(&trk[1]);
+    bad += check("FEEL TRAP: 140 BPM, no swing, TRAP KIT with its pattern on T3, 808 BASS with its pattern on T2", ok);
+    {   /* the tracks keep their jobs: a chord track stays a chord track, the bass stays T2, the drums T3 (a fresh start's) */
+        trk[0].p[P_CHRD] = CH_CORAL; trk[0].p[P_VOIC] = VC_BASS;
+        song.sel = 0;
+        feel_apply(1);
+        ok = trk[0].p[P_CHRD] == CH_CORAL && trk[0].p[P_VOIC] == VC_BASS && song.sel == 0u && trk[0].eng_req != ENGI_DRUM &&
+             trk[1].eng_req != ENGI_DRUM && trk[2].eng_req == ENGI_DRUM && trk[3].eng_req != ENGI_DRUM;
+        bad += check("FEEL keeps the layout of a fresh start: T1 chords (CORAL kept, still selected), T2 bass, T3 drums, T4 lead", ok);
+    }
+    ok = song.g[G_BPM] == 90 && song.g[G_SWING] == 40 && str_eq(ENG_DRUM.presets[trk[2].preset].name, "BOOMBAP KIT") &&
+         str_eq(ENG_ANALOG.presets[trk[1].preset].name, "BOOM BASS") && str_eq(ENG_ANALOG.presets[trk[0].preset].name, "DUST KEYS");
+    bad += check("FEEL BOOM BAP: 90 BPM, 58 % swing, BOOMBAP KIT on T3, BOOM BASS on T2, DUST KEYS on T1", ok);
+    feel_apply(2);
+    ok = song.g[G_BPM] == 78 && song.g[G_SWING] == 60 && pump_depth_c == 3u && str_eq(ENG_DRUM.presets[trk[2].preset].name, "DUST KIT");
+    feel_apply(3);
+    ok &= song.g[G_BPM] == 142 && pump_depth_c == 0u && str_eq(ENG_ANALOG.presets[trk[1].preset].name, "808 GLIDE");
+    for (i = 0; i < 4u; i++) ok &= str_eq(MI_NAME[MI_FEEL0 + i], NAME[i]) && str_eq(FEELS[i].name, NAME[i]);
+    bad += check("FEEL LO-FI and DRILL: tempo, swing, PUMP, their sounds; the rows named as the styles", ok);
+    {   /* DEAF 16 LEVELS (MENU > DEAF): a DRUM track's keys are one lane, softer to the left, harder to the right */
+        uint32_t v0 = 0, v1 = 0, nn = 0, j, key;
+        feel_apply(0);
+        song.sel = 2;
+        for (key = 0; key < 2u; key++) {
+            uint32_t mask = key ? 1u << 26 : 1u;
+            levels_c = 0;
+            if (!key) {                                   /* OFF: key 0 is its own note, not the snare's */
+                host_notes = fm1_in.notes = 1u; frame(); events_block(CTL); frame();
+                for (j = 0; j < NVOICE; j++) if (trk[2].v[j].active && trk[2].v[j].note == 38u) nn++;
+                host_notes = fm1_in.notes = 0; frame(); events_block(CTL); frame();
+            }
+            levels_c = 2;                                 /* SNARE */
+            host_notes = fm1_in.notes = mask; frame(); events_block(CTL); frame();
+            for (j = 0; j < NVOICE; j++)
+                if (trk[2].v[j].active && trk[2].v[j].note == 38u) { if (key) v1 = trk[2].v[j].vel; else v0 = trk[2].v[j].vel; }
+            host_notes = fm1_in.notes = 0; frame(); events_block(CTL); frame();
+        }
+        levels_c = 0;
+        bad += check("16 LEVELS SNARE: key 1 and key 27 both play the snare, the first soft, the last hard; OFF: key 1 is not the snare",
+                     nn == 0u && v0 && v1 > v0 && v0 < 30u && v1 > 120u);
+        ok = menu_n(MI_LEVELS) == 9u && str_eq(menu_vname(MI_LEVELS, 0), "OFF") && str_eq(menu_vname(MI_LEVELS, 2), "SNARE") && MI_TAB[MI_LEVELS] == MTAB_CHORD;
+        menu_put(MI_LEVELS, 5);
+        ok &= menu_get(MI_LEVELS) == 5u && levels_c == 5u;
+        menu_put(MI_LEVELS, 0);
+        bad += check("16 LEVELS: a row of MENU > DEAF, OFF / the eight lanes", ok);
+    }
+    return bad;
+}
+
 static int test_menu_tabs(void)
 {
     int bad = 0, ok = 1;
@@ -1688,10 +1755,10 @@ static int test_menu_tabs(void)
             }
     }
     ui_prefs = 0;
-    bad += check("MENU tabs: DISPLAY CONTROL AUDIO MIDI SYSTEM CHORD (8 8 6 8 8 3 rows; DEAF: CHORD STRUM, BASS OCT, VOICING; 1.6.1 2ND CORE, a FELUCCA_CPU2=0 build SYSTEM 7; 1.8: CLEAR ALL; 1.5.5: SELECT, T1..T4 CHANNEL, AUTO SELECT, SCREEN WAKE), 1..8 each in a run, fit the page; tab gaps "
+    bad += check("MENU tabs: DISPLAY CONTROL AUDIO MIDI SYSTEM DEAF FEEL (8 8 8 8 8 6 4 rows; DEAF: 16 LEVELS, HUMANIZE, CHOKE; DEAF: FEEL BOOM BAP, LO-FI, TRAP, DRILL; DEAF: AUDIO PUMP, PUMP REL; CHORD STRUM, BASS OCT, VOICING; 1.6.1 2ND CORE, a FELUCCA_CPU2=0 build SYSTEM 7; 1.8: CLEAR ALL; 1.5.5: SELECT, T1..T4 CHANNEL, AUTO SELECT, SCREEN WAKE), 1..8 each in a run, fit the page; tab gaps "
                  "constant (S, LARGE)",
-                 ok && MTAB_COUNT == 6u && mtab_rows(MTAB_CHORD) == 3u && MI_TAB[MI_VOICING] == MTAB_CHORD && MI_TAB[MI_STRUM] == MTAB_CHORD && MI_TAB[MI_BASSOCT] == MTAB_CHORD && str_eq(MTAB_NAME[0], "DISPLAY") && str_eq(MTAB_NAME[MTAB_MIDI], "MIDI") &&
-                 mtab_rows(MTAB_DISPLAY) == 8u && MI_TAB[MI_HOME] == MTAB_DISPLAY && mtab_rows(MTAB_CONTROL) == 8u && MI_TAB[MI_SELECT] == MTAB_CONTROL && mtab_rows(MTAB_AUDIO) == 6u &&
+                 ok && MTAB_COUNT == 7u && mtab_rows(MTAB_FEEL) == 4u && MI_TAB[MI_FEEL0] == MTAB_FEEL && !menu_valued(MI_FEEL3) && mtab_rows(MTAB_CHORD) == 6u && MI_TAB[MI_HUMAN] == MTAB_CHORD && MI_TAB[MI_CHOKE] == MTAB_CHORD && MI_TAB[MI_VOICING] == MTAB_CHORD && MI_TAB[MI_STRUM] == MTAB_CHORD && MI_TAB[MI_BASSOCT] == MTAB_CHORD && str_eq(MTAB_NAME[0], "DISPLAY") && str_eq(MTAB_NAME[MTAB_MIDI], "MIDI") &&
+                 mtab_rows(MTAB_DISPLAY) == 8u && MI_TAB[MI_HOME] == MTAB_DISPLAY && mtab_rows(MTAB_CONTROL) == 8u && MI_TAB[MI_SELECT] == MTAB_CONTROL && mtab_rows(MTAB_AUDIO) == 8u && MI_TAB[MI_PUMP] == MTAB_AUDIO && MI_TAB[MI_PUMPREL] == MTAB_AUDIO &&
                  mtab_rows(MTAB_MIDI) == 8u && MI_TAB[MI_MFOLLOW] == MTAB_MIDI && MI_TAB[MI_SCRWAKE] == MTAB_MIDI && MI_SCRWAKE + 1u == MI_LCLEAR && MI_TAB[MI_LCLEAR] == MTAB_MIDI && MI_TAB[MI_TCH4] == MTAB_MIDI && mtab_rows(MTAB_SYSTEM) == 7u + FELUCCA_CPU2 && MI_TAB[MI_CLRALL] == MTAB_SYSTEM && !menu_valued(MI_CLRALL) &&
 #if FELUCCA_CPU2
                  MI_TAB[MI_CPU2] == MTAB_SYSTEM &&
@@ -1719,7 +1786,9 @@ static int test_menu_tabs(void)
     turn(EN_ALGO, -1); turn(EN_ALGO, -1); ok &= ui.menu_sel == MI_LOWCUT;
     turn(EN_ALGO, -1); ok &= ui.menu_sel == MI_LATCH;   /* (back at the row left there) */
     turn(EN_ALGO, -1); ok &= ui.menu_sel == MI_LEDS;
-    turn(EN_ALGO, -1); ok &= ui.menu_sel == MI_STRUM && menu_tab() == MTAB_CHORD;   /* (wraps; DEAF: CHORD is the last tab) */
+    turn(EN_ALGO, -1); ok &= ui.menu_sel == MI_FEEL0 && menu_tab() == MTAB_FEEL;   /* (wraps; DEAF: FEEL is the last tab) */
+    turn(EN_ALGO, -1); ok &= ui.menu_sel == MI_STRUM && menu_tab() == MTAB_CHORD;
+    turn(EN_ALGO, 1); ok &= ui.menu_sel == MI_FEEL0;
     turn(EN_ALGO, 1); ok &= ui.menu_sel == MI_LEDS;
     bad += check("MENU: ALGORITHM steps between the tabs and wraps, each tab back at its last row", ok && ui.menu == 1);
     turn(EN_ALGO, 1); turn(EN_PRESET, -1);            /* CONTROL: from FX LATCH up to KNOB ACCEL */
@@ -1791,6 +1860,7 @@ static int test_menu_tabs(void)
     }
     ui_prefs = 0; settings_hold = HOLD_DEF; settings_leds = LEDS_DIM; ui_style = ST_FLAT;
     settings.lowcut = 0; fx_lowcut = 0; menu_put(MI_COLOR, UI_GREY_INDEX);
+    human_c = 0; choke_c = 0; levels_c = 0;
     song.g[G_TUNE] = 0; song.g[G_ROUTE] = 0;
     bad += check("MENU: OCT+ / OCT- step every value row up / down (COLOR wraps, the rest stop), the menu stays", ok);
     {   /* the ON / OFF rows: up (a knob right, OCT+) is ON, the switch's knob to the right, whichever bit it is */
@@ -2938,6 +3008,26 @@ static int test_product_ux(void)
     ui.menu_sel = MI_ABOUT; press(B_OCTUP); press(B_REC);
     bad += check("REC in ABOUT does nothing (the document and its scroll stay)",
                  ui.menu == 2 && !ui.menu_scroll && song.rec == 0 && !transport_req);
+    {   /* DEAF ROOMS: HOME held, SELECT turned: DECK > GRID > SOUND > MIX > DECK, the other way back; no HOME tap, no menu */
+        int32_t seq[5], k;
+        ui_power_on();
+        btn_down(B_HOME); frame();
+        for (k = 0; k < 5; k++) {
+            turn(EN_SELECT, 1); frame();
+            seq[k] = room_of();
+        }
+        ok = seq[0] == 1 && seq[1] == 2 && seq[2] == 3 && seq[3] == 0 && seq[4] == 1 && !ui.menu;
+        turn(EN_SELECT, -1); frame();
+        ok &= room_of() == 0;
+        frames(900);                                   /* (held past the menu's time: the turn took the hold) */
+        ok &= !ui.menu;
+        btn_up(B_HOME); frames(50);
+        ok &= room_of() == 0 && ui.home;               /* (no HOME tap on release: still on the DECK) */
+        press(B_HOME);
+        ok &= !ui.home && cur_page()->graph == GR_TRK;  /* (HOME's taps as before) */
+        ui_power_on();
+    }
+    bad += check("DEAF ROOMS: HOME held + SELECT turned walks DECK, GRID, SOUND, MIX; HOME's own taps unchanged", ok);
     ui_power_on(); press(B_HOME);
     bad += check("1.2: HOME tapped on HOME opens the four-channel MIXER", cur_page()->graph == GR_TRK && !ui.home &&
                  cur_fam() == FAM_TRK && FAM_BTN[cur_fam()] == B_HOME);
@@ -3100,7 +3190,7 @@ static int test_product_ux(void)
         int changed = 0;
         for (uint32_t y = 0; y < Y_SEP_END - Y_LABEL; y++) for (uint32_t x = 0; x < 240; x++) {
             uint16_t old = columns[y * 240 + x], now = host_screen[(Y_LABEL + y) * 240 + x];
-            if (x >= 64 && x < 119) changed |= old != now;
+            if (x >= 62 && x < 119) changed |= old != now;
             else ok &= old == now;
         }
         ok &= changed;
@@ -8059,7 +8149,11 @@ static int test_click_menu(void)
     turn(EN_PRESET, 1); ok &= ui.menu_sel == MI_COUNTIN;
     turn(EN_K4, 1); ok &= cin_bars == 1u;
     turn(EN_K4, 1); ok &= cin_bars == 2u;
-    turn(EN_PRESET, 1); ok &= ui.menu_sel == MI_TUNE;     /* (1.2: TUNE, AUDIO's last) */
+    turn(EN_PRESET, 1); ok &= ui.menu_sel == MI_TUNE;     /* (1.2: TUNE; DEAF: PUMP, PUMP REL after it) */
+    turn(EN_PRESET, 1); ok &= ui.menu_sel == MI_PUMP;
+    press(B_OCTUP); press(B_OCTUP); press(B_OCTUP); ok &= pump_depth_c == 3u && str_eq(menu_vname(MI_PUMP, menu_get(MI_PUMP)), "30 %");
+    turn(EN_PRESET, 1); ok &= ui.menu_sel == MI_PUMPREL;
+    press(B_OCTUP); ok &= pump_rel_c == 4u && str_eq(menu_vname(MI_PUMPREL, menu_get(MI_PUMPREL)), "220 MS");
     turn(EN_PRESET, 1); ok &= ui.menu_sel == MI_LOWCUT;   /* (wraps within AUDIO) */
     press(B_HOME);
     ok &= !ui.menu;
@@ -8320,7 +8414,7 @@ static uint16_t lg_px(int32_t x, int32_t y) { return swap16(host_screen[y * 240 
 static int lg_value_rows(uint32_t c)                    /* rows of card c's value band holding the value's colour */
 {
     int32_t x, y, n = 0;
-    for (y = Y_LABEL + 40; y < Y_LABEL + 76; y++)
+    for (y = LG_Y_LABEL + 40; y < LG_Y_LABEL + 76; y++)
         for (x = CARD_X(c); x < CARD_X(c) + CARD_W; x++)
             if (lg_px(x, y) == T_THEME) { n++; break; }
     return n;
@@ -8352,11 +8446,11 @@ static int test_large(void)
     /* HOME: tall cards (rows 28..132) and the strip (136..198); the footer as it was */
     frame();
     ok = ui.home && large_kind() == LK_TALL && card_h() == LG_CARD_H && graph_y() == LG_Y_GRAPH && strip_kind() == SK_SCOPE;
-    ok &= lg_px(30, Y_SEP_END + 1) == T_SURF && off[(Y_SEP_END + 1) * 240 + 30] == swap16(T_BG);     /* a card where the gap was */
-    ok &= lg_px(30, LG_Y_GRAPH - 2) == T_BG && off[(LG_Y_GRAPH - 2) * 240 + 30] == swap16(T_SURF);   /* a gap in the panel */
+    ok &= lg_px(30, Y_GRAPH + H_GRAPH + 2) == T_SURF && off[(Y_GRAPH + H_GRAPH + 2) * 240 + 30] == swap16(T_BG);     /* a card where the gap was */
+    ok &= lg_px(5, LG_Y_GRAPH + LG_H_GRAPH + 1) == T_BG && off[(LG_Y_GRAPH + LG_H_GRAPH + 1) * 240 + 5] == swap16(T_SURF);   /* a gap in the panel (x 5: left of the first DECK pad) */
     ok &= lg_px(30, LG_Y_GRAPH + 1) == T_SURF;
     for (c = 0; c < 4u; c++)                                      /* each column's K pill, over its knob */
-        ok &= lg_px(CARD_X(c) + 8, Y_LABEL + LG_MY + LG_MH / 2) == T_KEY;
+        ok &= lg_px(CARD_X(c) + 8, LG_Y_LABEL + LG_MY + LG_MH / 2) == T_KEY;
     ok &= !memcmp(off + Y_FOOT * 240, host_screen + Y_FOOT * 240, 240u * H_FOOT * sizeof *off);
     bad += check("#15 LARGE ON: HOME's cards tall (a K1..K4 pill over each column), the scope a strip, the footer kept", ok);
 
@@ -8374,7 +8468,7 @@ static int test_large(void)
     turn(EN_K2, 3);
     {
         int32_t x, y, diff[4] = {0, 0, 0, 0};
-        for (y = Y_LABEL; y < Y_LABEL + LG_CARD_H; y++)
+        for (y = LG_Y_LABEL; y < LG_Y_LABEL + LG_CARD_H; y++)
             for (c = 0; c < 4u; c++)
                 for (x = CARD_X(c); x < CARD_X(c) + CARD_W; x++)
                     diff[c] += off[y * 240 + x] != host_screen[y * 240 + x];
@@ -9478,10 +9572,10 @@ static int test_home_tracks(void)
     int16_t v0;
     ui_power_on();
     memcpy(before, favorites.factory[15], 32);
-    ok = ui_home_view == 0u && !home_tracks() && menu_get(MI_HOME) == 0u && menu_n(MI_HOME) == 6u &&
-         str_eq(MI_NAME[MI_HOME], "HOME") && str_eq(menu_vname(MI_HOME, 0), "SCOPE") &&
+    ok = ui_home_view == 0u && !home_tracks() && menu_get(MI_HOME) == 0u && menu_n(MI_HOME) == 7u &&
+         str_eq(MI_NAME[MI_HOME], "HOME") && str_eq(menu_vname(MI_HOME, 0), "DECK") &&
          str_eq(menu_vname(MI_HOME, 1), "TRACKS") && str_eq(menu_vname(MI_HOME, 2), "LEVELS") && str_eq(menu_vname(MI_HOME, 3), "RANGE") &&   /* (1.5: LEVELS; DEAF: RANGE, LOW, OFF) */
-         str_eq(menu_vname(MI_HOME, 4), "RANGE LOW") && str_eq(menu_vname(MI_HOME, 5), "RANGE OFF") &&
+         str_eq(menu_vname(MI_HOME, 4), "RANGE LOW") && str_eq(menu_vname(MI_HOME, 5), "RANGE OFF") && str_eq(menu_vname(MI_HOME, 6), "SCOPE") &&
          MI_TAB[MI_HOME] == MTAB_DISPLAY && MI_HOME < MI_VALUES;
     menu_put(MI_HOME, 1);
     ok &= ui_home_view == 1u && home_tracks() && menu_get(MI_HOME) == 1u;
@@ -9493,10 +9587,10 @@ static int test_home_tracks(void)
     menu_put(MI_HOME, 0);
     ok &= settings_import(&p, (int)sizeof p) == 1 && ui_home_view == 1u;   /* (back from the record) */
     ui_home_view = 9;                                   /* a later firmware's view: SCOPE here, kept as saved */
-    ok &= !home_tracks() && menu_get(MI_HOME) == 0u;
+    ok &= !home_tracks() && !home_deck() && menu_get(MI_HOME) == HV_SCOPE;
     settings_export(&p);
     ok &= settings_import(&p, (int)sizeof p) == 1 && ui_home_view == 9u;
-    bad += check("1.3 MENU > DISPLAY > HOME: SCOPE (0, the default) / TRACKS, its own settings byte, saved; unknown = SCOPE", ok);
+    bad += check("1.3 MENU > DISPLAY > HOME: DECK (0, the default) / TRACKS, its own settings byte, saved; unknown = SCOPE", ok);
 
     ui_power_on();
     hold(B_HOME);                                       /* the menu: DISPLAY, down to HOME, K1 right */
@@ -10067,6 +10161,7 @@ int main(void)
     bad += test_categories();
     bad += test_display_preferences();
     bad += test_menu_tabs();
+    bad += test_feel();
     bad += test_menu_project_rows();
     bad += test_information();
     bad += test_chain();

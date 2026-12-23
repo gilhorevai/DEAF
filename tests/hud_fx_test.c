@@ -126,16 +126,17 @@ static void test_targets(void)
     reset(HFX_VIEW_RANGE, HFX_FULL);
     hud_fx_push(HFX_SNARE, 100, 4);                                   /* step 4 -> target 2 */
     frame();
-    CHECK(hfx_xh == 2 && hfx_xh_fire == 3 && hfx_tst[2] == 2);        /* the event and the first tick are in one frame */
-    frame(); CHECK(hfx_tst[2] == 3);
-    frame(); CHECK(hfx_tst[2] == 4);
+    CHECK(hfx_xh == 2 && hfx_xh_fire == 3 && hfx_tst[2] == 1);        /* the event and the first tick are in one frame: hit */
+    frame(); frame(); frame(); CHECK(hfx_tst[2] == 2);                /* each of hit / reel / fall holds 4 ticks (60 ms) */
+    frame(); frame(); frame(); frame(); CHECK(hfx_tst[2] == 3);
+    frame(); frame(); frame(); frame(); CHECK(hfx_tst[2] == 4);
     frame(); frame(); CHECK(hfx_tst[2] == 4 && hfx_xh_fire == 0);     /* stays down for the bar */
     hud_fx_push(HFX_HAT, 60, 5);                                      /* a second hit on a fallen target: no change */
     frame();
     CHECK(hfx_tst[2] == 4);
     hud_fx_push(HFX_KICK, 100, 0);
     frame();
-    CHECK(hfx_tst[0] == 2);
+    CHECK(hfx_tst[0] == 1);
     hud_fx_push(HFX_STEP, 0, 0);                                      /* the bar wraps: they all pop back up, in turn */
     frame();
     CHECK(hfx_tst[2] == 8 && hfx_ttt[2] == 1);       /* waits 2 ticks, the first is this frame's */

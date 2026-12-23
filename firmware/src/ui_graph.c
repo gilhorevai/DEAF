@@ -204,8 +204,13 @@ static void graph_roll(const track_t *t, uint16_t c)
         int32_t n = (int32_t)proll.lo + PR_ROWS - 1 - r, y = PR_Y0 + r * PR_RH;
         uint32_t pc = (uint32_t)n % 12u;
         int in = mask == 0xFFFu ? !KEY_BLACK[pc] : (int)((mask >> ((uint32_t)(n - t->p[P_ROOT] + 120) % 12u)) & 1u);
-        if (in)
-            cv_rect(PR_X0, y, gw, PR_RH, T_LANE);
+        if (in) {                                    /* DEAF: the beats alternate, as the drum grid's pad banks */
+            uint32_t g;
+            for (g = 0; g * 4u < ncol; g++) {
+                int32_t w = (int32_t)(ncol - g * 4u < 4u ? ncol - g * 4u : 4u) * PR_CW + (g * 4u + 4u >= ncol ? 1 : 0);
+                cv_rect(PR_X0 + (int32_t)g * 4 * PR_CW, y, w, PR_RH, g & 1u ? T_RAISE : T_LANE);
+            }
+        }
         if ((held >> r) & 1u)
             cv_rect(PR_KX, y, 9, PR_RH - 1, T_ACCENT);
         else
@@ -286,14 +291,19 @@ static void graph_grid(const track_t *t, uint16_t c)
             GFX_HOOK_ALIGN(0, y, 0, y + 14, AL_V, "drum lane mute icon centred up/down");
             cv_icon_in(27, y, 0, 14, 12, ICON_MUTE, T_DIM, row);
         }
+        for (i = 0; i < 16u && base + i < len; i += 4u) {   /* DEAF: each beat a pad bank, a panel under its four steps */
+            uint32_t w = len - (base + i) < 4u ? len - (base + i) : 4u;
+            cv_rrect(39 + (int32_t)i * 12, y + 1, (int32_t)w * 12 - 1, 12, 3, sel ? T_SURF : T_LANE, row);
+        }
         for (i = 0; i < 16u && base + i < len; i++) {
             const step_t *st = &seq_steps(t)[base + i];
             uint32_t b = 1u << l;
             int32_t x = 40 + (int32_t)i * 12;
+            uint16_t pb = sel ? T_SURF : T_LANE;
             if ((step_lanes(st) & b) && step_ratchet(st) > 1u && (step_rat_lanes(st) & b))
                 pr_split(x, y + 2, 10, 10, (step_accents(st) & b) ? ac : hc, step_ratchet(st));
             else if (step_lanes(st) & b)
-                cv_rrect(x, y + 2, 10, 10, 2, (step_accents(st) & b) ? ac : hc, row);
+                cv_rrect(x, y + 2, 10, 10, 2, (step_accents(st) & b) ? ac : hc, pb);
             else
                 cv_rect(x + 4, y + 6, 2, 2, i % 4u == 0u || sel ? T_MID : T_DIM);
             if (sel && base + i == ui.cursor)          /* the cursor: a 1 px frame */
@@ -1192,6 +1202,16 @@ static uint32_t graph_signature(void)
         coral_boot();
         return coral_home_sig(t);
     }
+    if (ui.home && home_deck()) {                    /* DEAF: HOME > DECK: when a tile changes (the playing step: every step) */
+        h = (h ^ (uint32_t)song.sel * 7777u ^ (uint32_t)song.g[G_BPM] * 131u ^ (uint32_t)song.g[G_SWING] * 1291u ^ pump_depth_c * 104729u ^
+             (uint32_t)song.playing * 40503u ^ ui.cursor * 15485863u) * 16777619u;
+        for (i = 0; i < NTRK; i++) {
+            const track_t *k = &trk[i];
+            h = (h ^ (k->p[P_MUTE] != 0) ^ (uint32_t)k->eng_req * 3u ^ (uint32_t)k->preset * 257u ^ (uint32_t)k->user * 7919u ^
+                 steps_hash(k) * 31u ^ (song.playing ? k->seq_idx * 99991u : 0u) ^ (uint32_t)clamp(k->p[P_SLEN], 1, NSTEP) * 1299709u) * 16777619u;
+        }
+        return h;
+    }
     if (ui.home)
         return h ^ (ui.frame / 2u);                  /* scope: redraw every other frame */
     h ^= (uint32_t)pg->graph * 131u + TSEL->eng_req + song.sel * 7777u + ui.page * 1291u;
@@ -1728,6 +1748,8 @@ static void draw_tracks(void)
         }
         cv_begin(CARD_W, H_GRAPH, T_BG);
         cv_rrect(0, 0, CARD_W, H_GRAPH, 5, T_SURF, T_BG);
+        if (sel)                                     /* DEAF: the selected strip wears a theme bar on its top edge */
+            cv_rect(8, 0, CARD_W - 16, 2, T_THEME);
         cv_icon_on(4, 5, 16, trk_icon(c, sel), lit ? (sel ? T_TEXT : T_ACCENT) : sel ? T_ACCENT : T_MID, T_SURF);
         if (st)
             GFX_HOOK_ALIGN(0, 5, 0, 21, AL_V, "mixer badge on the cushion's line");
@@ -1917,6 +1939,56 @@ static void draw_home_tracks(void)
     }
     for (c = 0; c < NTRK; c++)
         home_track_row(c);
+}
+/* HOME > DECK (DEAF): the session at a glance as four pads, one a track: its number and sound, its 16 steps standing
+ * as bars (the playing one lit), MUTE struck dim, the selected pad the theme's colour; over them the feel in one line:
+ * tempo, swing as the MPC counts it (50 + SWG / 5 %), PUMP. A pad is a track, not a menu page: SELECT / the track keys
+ * still pick it, the knobs are its sound's */
+static void graph_deck(void)
+{
+    uint32_t c, i;
+    char b[32], d[16];
+    int32_t sw = 50 + (int32_t)song.g[G_SWING] / 5;
+    fmt_int(b, song.g[G_BPM]);
+    str_cpy(b + str_len(b), " BPM  SWING ", 14);
+    fmt_int(b + str_len(b), sw);
+    str_cpy(b + str_len(b), " %", 3);
+    if (pump_depth_c) {
+        str_cpy(b + str_len(b), "  PUMP ", 9);
+        fmt_int(b + str_len(b), (int32_t)pump_depth_c * 10);
+    }
+    cv_text(10, 5 - AF_S_CAP_Y, &AF_S, b, T_MID);
+    for (c = 0; c < NTRK; c++) {
+        const track_t *t = &trk[c];
+        const step_t *st = seq_steps(t);
+        uint32_t sel = c == song.sel, mute = t->p[P_MUTE] != 0, len = (uint32_t)clamp(t->p[P_SLEN], 1, NSTEP);
+        uint32_t pg = song.playing ? t->seq_idx / 16u : sel ? ui.cursor / 16u : 0u, ph;
+        int32_t x = 6 + (int32_t)c * 57, y = 18;
+        uint16_t bg = sel ? T_THEME : T_RAISE, ink = sel ? T_INK : mute ? T_MID : T_TEXT, on = sel ? T_INK : mute ? T_MID : T_ACCENT;
+        int32_t th = (int32_t)graph_h() - 26, k2;
+        if (pg * 16u >= len)
+            pg = 0;
+        ph = song.playing && t->seq_idx / 16u == pg ? t->seq_idx % 16u : 0xFFu;
+        cv_rrect(x, y, 54, th, 5, bg, T_SURF);
+        d[0] = (char)('1' + c);
+        d[1] = 0;
+        cv_text_on(x + 6, y + 4 - AF_M_CAP_Y, &AF_M, d, ink, bg);
+        if (mute)
+            cv_text_on(x + 54 - 6 - text_w(&AF_S, "MUTE"), y + 6 - AF_S_CAP_Y, &AF_S, "MUTE", ink, bg);
+        trk_short_name(c, d);                        /* the sound's name on two lines at its first space */
+        for (k2 = 0; d[k2] && d[k2] != ' '; k2++)
+            ;
+        if (d[k2]) {
+            d[k2] = 0;
+            cv_free_text(x + 6, y + 36 - AF_S_CAP_Y, &AF_S, d + k2 + 1, ink, bg, 44);
+        }
+        cv_free_text(x + 6, y + 24 - AF_S_CAP_Y, &AF_S, d, ink, bg, 44);
+        for (i = 0; i < 16u && pg * 16u + i < len; i++) {
+            const step_t *k = &st[pg * 16u + i];
+            int32_t bx = x + 3 + (int32_t)i * 3, bh = k->time == ST_NOTE && (k->n || k->hit) ? ((k->flags & SF_ACCENT) || (k->acc & k->hit) ? 14 : 9) : 2;
+            cv_rect(bx, y + th - 4 - bh, 2, bh, i == ph ? (sel ? T_INK : T_TEXT) : bh > 2 ? on : (sel ? T_MID : T_MID));
+        }
+    }
 }
 /* oscilloscope of the output, triggered on a rising zero crossing: a RAISE centre line, the trace 2 px (in silence
  * a flat line on it; MENU > SCREEN OFF keeps it from staying on the panel for hours) */
@@ -2268,7 +2340,7 @@ static void coral_sprite(const hfx_spr_t *s, int32_t x, int32_t y, uint16_t c1, 
 static void coral_scene(const deaf_chord_out_t *o)
 {
     static const uint8_t SK[20] = {9, 14, 11, 17, 8, 12, 20, 10, 15, 9, 13, 18, 11, 8, 16, 12, 19, 10, 14, 9};
-    static const uint8_t FR[8] = {0, 1, 2, 3, 3, 3, 2, 1};       /* fall, stay down, rise */
+    static const uint8_t FR[8] = {0, 1, 2, 3, 4, 4, 3, 2};       /* fall, stay down, rise */
     uint32_t i, now = fm1_ms, src = o->sounding && o->n ? 1u : 0u;
     if (src && (!zb_src || o->serial != zb_serial))              /* a new chord: one zombie a note goes down */
         for (i = 0; i < ZN && i < o->n; i++)
@@ -2285,7 +2357,12 @@ static void coral_scene(const deaf_chord_out_t *o)
         uint32_t e = zb_ms[i] ? now - (zb_ms[i] & ~1u) : 99999u, f = e < 800u ? FR[e / 100u] : 0u;
         int32_t x = 22 + 28 * (int32_t)i - 8;
         const hfx_spr_t *sp = &((i ^ (now / 500u)) & 1u ? HFX_STEEL : HFX_PAPER)[f];
-        coral_sprite(sp, x, 37, ux.mid, ux.accent, ux.raise);
+        uint32_t gf = f >= 1u && f <= 4u && e < 600u ? f : 0u;      /* the gore only on the way down: the pool under, the rest over */
+        if (gf == 4u)
+            coral_sprite(&HFX_GORE[4], x, 37, ux_mix(ux.rec, ux.text, 30), ux.rec, ux_mix(ux.rec, ux.bg, 55));
+        coral_sprite(sp, x, 37, ux_mix(ux.bg, ux.mid, 95), ux_mix(ux.bg, ux.mid, 48), ux_mix(ux.bg, ux.mid, 8));
+        if (gf && gf < 4u)
+            coral_sprite(&HFX_GORE[gf], x, 37, ux_mix(ux.rec, ux.text, 30), ux.rec, ux_mix(ux.rec, ux.bg, 55));
     }
 }
 /* text over the scene: the same text in the dark first, a pixel round it, so it reads on the flower and the sky */
@@ -2426,6 +2503,9 @@ static void draw_graph(void)
     } else if (ui.home && coral_home()) {
         cv_oy = 0;
         graph_coral_home(t);
+    } else if (ui.home && home_deck()) {
+        cv_oy = 0;
+        graph_deck();
     } else if (ui.home) {
         cv_oy = 0;
         graph_scope(c);

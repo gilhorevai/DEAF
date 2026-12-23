@@ -322,6 +322,7 @@ static void head_group(void)
     GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
     cv_text(x + 4, HEAD_MY, &AF_M, b, T_THEME);
 }
+static int hfx_window_ok(void);
 static void draw_head(void)
 {
     static int16_t metro_x = -1;                       /* the metronome's ink as drawn (-1: hidden), its beat */
@@ -336,7 +337,8 @@ static void draw_head(void)
                    (ui.msg_t ? str_hash(7u, ui.msg) : ui.layer * 7919u + (uint32_t)layer_locked() * 3u) + (uint32_t)song.g[G_BPM] * 101u + (ui.bpm_t != 0) * 31u +
                    (uint32_t)seq_counting() * 7u + (ui_prefs & PREF_BPM_LOCK) * 4099u +
                    (uint32_t)batt_shown() * 7777u + (chain.running ? (chain.row + 1u) * 104729u : 0u) +
-                   (slot ? str_hash(11u, sl) : 0u) + (uint32_t)midi_lit(song.sel) * 15485863u;   /* (1.5.5) */
+                   (slot ? str_hash(11u, sl) : 0u) + (uint32_t)midi_lit(song.sel) * 15485863u + (uint32_t)hfx_window_ok() * 6553u +
+                   (uint32_t)song.g[G_SWING] * 40009u + (song.playing ? (trk[song.sel].seq_idx / 16u + 1u) * 1299709u : 0u);   /* (1.5.5; the window's end redraws it) */
     int msg = ui.msg_t || ui.layer;
     int centre = !msg || ui.bpm_t || ui.layer == LAYER_GLO;   /* the BPM being changed: it stays, the message right */
     int32_t rx = HEAD_REC_X;
@@ -400,9 +402,25 @@ static void draw_head(void)
             cv_icon_mid(lx + HEAD_GAP - ib[0], H_HEAD / 2, 16, ICON_X_LOCK, T_MID, T_BG);
             lx += HEAD_GAP + ib[2] - ib[0];
         }
+
         if (msg) {                                     /* right of the BPM, over the right slot */
             int32_t x = lx + 9 > 142 ? lx + 9 : 142;
             head_msg(x, 236 - x);
+        }
+        else if (!chain.running && !song.octave) {      /* DEAF: the swing (playing: the bar) right of the BPM */
+            char sw[12];
+            int32_t x = lx + 10;
+            if (song.playing) {
+                str_cpy(sw, "BAR ", 5);
+                fmt_int(sw + 4, (int32_t)(trk[song.sel].seq_idx / 16u) + 1);
+            } else {
+                str_cpy(sw, "SW ", 4);
+                fmt_int(sw + 3, 50 + (int32_t)song.g[G_SWING] / 5);
+            }
+            if (x + text_w(&AF_S, sw) <= HEAD_GRP_R) {
+                GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
+                cv_text(x, HEAD_SY, &AF_S, sw, song.playing ? T_THEME : T_MID);
+            }
         }
     } else {
         head_msg(-1, HEAD_MSG_W);
@@ -456,10 +474,11 @@ static void draw_gaps(uint32_t y, uint32_t h)
 static void draw_frame(void)
 {
     uint32_t ch = card_h(), gy = graph_y(), gh = graph_h();   /* (MENU > LARGE: tall cards, a strip) */
-    gap_rows(H_HEAD, Y_LABEL);
-    gap_rows(Y_LABEL + ch, gy);
-    gap_rows(gy + gh, Y_FOOT);
-    draw_gaps(Y_LABEL, ch);
+    uint32_t cy = card_y();
+    gap_rows(H_HEAD, gy);
+    gap_rows(gy + gh, cy);
+    gap_rows(cy + ch, Y_FOOT);
+    draw_gaps(cy, ch);
 }
 
 #ifndef CARD_HOOK
@@ -573,6 +592,8 @@ static void draw_column_tall(uint32_t c, const char *label, const char *val, con
     uint32_t ic = mot ? ICON_X_MOTION : icon, isz = 16u;
     cv_begin(COL_W, LG_CARD_H, T_BG);
     cv_rrect(0, 0, COL_W, LG_CARD_H, 4, T_SURF, T_BG);
+    if (label[0] || val[0])                              /* (DEAF: the bar on the left edge, as the small cards) */
+        cv_rect(0, 7, 2, LG_CARD_H - 14, hot ? T_ACCENT : vc == T_DIM ? T_DIM : T_THEME);
     {   /* the knob: "K1" .. "K4" on a pill */
         uint16_t fill = hot ? T_ACCENT : label[0] || val[0] ? T_KEY : T_DIM;
         mw = ink_w(&AF_M, k) + 10;
@@ -581,7 +602,7 @@ static void draw_column_tall(uint32_t c, const char *label, const char *val, con
         cv_text_in(5, LG_MY + CAP_IN(M, LG_MH), mw, &AF_M, k, T_INK, fill);
     }
     if (!label[0] && !val[0]) {                         /* a knob that does nothing on this page */
-        cv_blit((uint32_t)CARD_X(c), Y_LABEL);
+        cv_blit((uint32_t)CARD_X(c), card_y());
         return;
     }
     if (FELUCCA_ICONS && ic != ICON_NONE && label[0] && (ic - ICON_TRK < NTRK || icon_cell(&isz, ic) >= 0)) {
@@ -635,7 +656,7 @@ static void draw_column_tall(uint32_t c, const char *label, const char *val, con
         cv_rrect(5, LG_GY, gw, 3, 1, ux.style ? T_LINE : T_BG, T_SURF);
         cv_rrect(5, LG_GY, fx < 3 ? 3 : fx, 3, 1, hot ? T_ACCENT : vc == T_DIM ? T_DIM : T_THEME, T_BG);
     }
-    cv_blit((uint32_t)CARD_X(c), Y_LABEL);
+    cv_blit((uint32_t)CARD_X(c), card_y());
 }
 
 /* one card = one knob: [icon] LABEL / value unit / gauge on a SURF card, redrawn only when it changed.
@@ -721,6 +742,7 @@ static void draw_column(uint32_t c, const char *label, const char *val, const ch
         cv_rrect(0, 0, COL_W, COL_H, 4, T_SURF, T_BG);
     }
     if (label[0] || val[0]) {
+        cv_rect(0, 7, 2, COL_H - 14, hot ? T_ACCENT : vc == T_DIM ? T_DIM : T_THEME);   /* DEAF: a bar on the card's left edge, the accent while it turns (the value strip repaints it too) */
         if (!strip && label[0]) {
             /* MENU > LARGE on a list / graph page or a layer (LK_LABEL): the label in M where it fits the card (its
              * capitals rows 5..15, the icon on them when it fits too), else in S as without LARGE */
@@ -768,7 +790,7 @@ static void draw_column(uint32_t c, const char *label, const char *val, const ch
         }
     }
     cv_oy = 0;
-    cv_blit((uint32_t)CARD_X(c), Y_LABEL + (strip ? ROLL_Y : 0));
+    cv_blit((uint32_t)CARD_X(c), card_y() + (strip ? ROLL_Y : 0));
 }
 
 /* an action's column (act_cols): picked, the OCT+ keycap (accent while it would do something); else "--" */
@@ -1551,6 +1573,11 @@ static void confirm_text(char *a, char *b)
         a[13] = (char)('A' + (k & 3u));
         str_cpy(b, "CHANGES NOT SAVED GO", 24);
         break;
+    case CF_FEEL:                                    /* DEAF: MENU > FEEL */
+        str_cpy(a, FEELS[k % MI_FEELS].name, 24);
+        str_cpy(a + str_len(a), " FEEL?", 8);
+        str_cpy(b, "NEW SOUNDS ON T1..T4", 24);
+        break;
     case CF_CLEAR_ALL:                               /* 1.8 (#266): MENU > SYSTEM */
         str_cpy(a, "CLEAR ALL?", 24);
         str_cpy(b, "SAVED PROJECTS STAY", 24);
@@ -1640,6 +1667,12 @@ static void style_apply(void)
 
 static void ui_draw_page(uint32_t counting);
 static uint8_t range_drawn, hfx_grid_view;
+/* the zombies' window in the header (36 x 20 at 46, 3: free of text on the DRUM grid and on the DECK, where the track number is
+ * left and the transport centred) while nothing else owns the header */
+static int hfx_window_ok(void)
+{
+    return (grid_on() || (ui.home && home_deck() && !coral_home())) && !ui.msg_t && !ui.layer && !song.rec && !seq_counting();
+}
 static void ui_draw(void)
 {
     static uint8_t counting;
@@ -1729,7 +1762,7 @@ static void ui_draw_page(uint32_t counting)
         return;
     }
     range_drawn = 0;                                    /* (left RANGE: the next visit draws it anew) */
-    if (!(grid_on() && !ui.msg_t && !ui.layer && !song.rec && !seq_counting()))
+    if (!hfx_window_ok())
         hfx_grid_view = 0;                              /* (the header window is free for text again) */
     if (ui.force)
         draw_frame();
@@ -1752,7 +1785,7 @@ static void ui_draw_page(uint32_t counting)
         ui.help_t--;
     felucca_dbg.stage = 6;
     draw_foot();
-    if (grid_on() && !ui.msg_t && !ui.layer && !song.rec && !seq_counting()) {   /* DEAF: the header's window on the DRUM grid (hud_fx.c) */
+    if (hfx_window_ok()) {                              /* DEAF: the header's window on the DRUM grid and the DECK (hud_fx.c) */
         if (!hfx_grid_view) {
             hud_fx_set(ui_home_view == HV_RANGE_OFF ? HFX_OFF : HFX_AUTO);
             hud_fx_view(HFX_VIEW_GRID);

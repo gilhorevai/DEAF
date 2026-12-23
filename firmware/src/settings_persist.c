@@ -11,6 +11,7 @@
  * [15][24]: MENU's 1.2 flags SCOPE MIX, STEP PREVIEW ON, CHORD ENTRY ADD (bits 0-2, ui.c ui_prefs2; 0 = the defaults),
  *   1.5 HELP ON (bit 3), 1.5.5 SELECT PAGE (bit 4; 0 = BPM, as before), 1.5.5 SCREEN WAKE PANEL (bit 5; 0 = +MIDI);
  *   1.6.1 2ND CORE ON (bit 7; 0 = OFF, one core, as before);
+ * [13][26..27]: DEAF MENU > AUDIO PUMP depth (0 OFF .. 10 = 100 %) and PUMP REL (0 = 150 ms, else index + 1) (core.h pump_depth_c)
  * [13][29..31]: DEAF CORAL HOME (29: algorithm bits 0-1, quantize bits 2-3), MENU > CHORD STRUM and BASS OCT (seq.c chord_strum_c / chord_bassoct_c; 0 = 40 ms / octave 0)
  * [15][13]: the ADPCM engine's favourites (1.8, favorites.c fav_bit: bit k = factory preset k; 0 = none, as before);
  * [15][10]: MENU > ANIM IDLE (1.2, Discussion #135, ui.c ui_idle: bit 0; 0 = off, ANIM as its bit in MENU's flags says);
@@ -101,6 +102,12 @@ static int settings_import(persist_t *p, int n)
         uint8_t *f = p->favorites.factory[13];
         chord_strum_c = f[30] < 6u ? f[30] : 0u;
         chord_bassoct_c = f[31] < 7u ? f[31] : 0u;
+        pump_depth_c = f[26] < 11u ? f[26] : 0u;         /* MENU > AUDIO > PUMP, PUMP REL (fx.c): 0 = OFF / 150 ms, as before */
+        pump_rel_c = f[27] < 7u ? f[27] : 0u;
+        levels_c = f[28] < 9u ? f[28] : 0u;              /* MENU > DEAF > 16 LEVELS */
+        human_c = p->favorites.factory[12][30] & 15u;    /* HUMANIZE (low nibble, 0..10) and CHOKE (high, 0..2): FM6's favourites reach byte 30 only past preset 239 */
+        human_c = human_c < 11u ? human_c : 0u;
+        choke_c = p->favorites.factory[12][30] >> 4 < 3u ? (uint8_t)(p->favorites.factory[12][30] >> 4) : 0u;
         chord_cfg_c = (uint8_t)((f[29] & 0x73u) | (f[29] >> 2 & 3u) % 3u << 2);   /* CORAL HOME: algorithm, quantize; bit 4: BUNKER applied, 5: first start, 6: VOICING */
 
         {   uint32_t i;                              /* the edited chord forms: Top in [13][4..25], Side in [12][4..17], 16 bits each */
@@ -130,6 +137,10 @@ static void settings_export(persist_t *p)
     p->favorites.factory[13][30] = chord_strum_c;      /* DEAF: MENU > CHORD */
     p->favorites.factory[13][31] = chord_bassoct_c;
     p->favorites.factory[13][29] = chord_cfg_c;
+    p->favorites.factory[13][26] = pump_depth_c;       /* DEAF: MENU > AUDIO PUMP */
+    p->favorites.factory[13][27] = pump_rel_c;
+    p->favorites.factory[13][28] = levels_c;
+    p->favorites.factory[12][30] = (uint8_t)(human_c | choke_c << 4);   /* DEAF: HUMANIZE, CHOKE */           /* DEAF: MENU > DEAF 16 LEVELS */
     {   uint32_t i;
         for (i = 0; i < 18u; i++) {
             uint8_t *g = i < 11u ? &p->favorites.factory[13][4u + 2u * i] : &p->favorites.factory[12][4u + 2u * (i - 11u)];

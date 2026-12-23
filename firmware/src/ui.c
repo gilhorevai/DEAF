@@ -107,8 +107,9 @@ static uint32_t sel_mode(void) { return ((ui_prefs2 >> 4) & 1u) | ((ui_prefs2 >>
 static uint32_t leds_inv(void) { return settings_leds == LEDS_INV && ui_leds_inv - 1u < 2u ? ui_leds_inv : 0u; }
 /* DEAF: HV_RANGE .. HV_RANGE_OFF: the shooting-range screen on HOME (hud_fx.c) with its FX setting AUTO (full), LOW or OFF; saved in the
  * same byte as the other HOME looks, so no settings layout changes */
-enum { HV_SCOPE, HV_TRACKS, HV_LEVELS, HV_RANGE, HV_RANGE_LOW, HV_RANGE_OFF, HV_COUNT };
-static int home_range(void) { return ui_home_view >= HV_RANGE && ui_home_view < HV_COUNT; }
+enum { HV_DECK, HV_TRACKS, HV_LEVELS, HV_RANGE, HV_RANGE_LOW, HV_RANGE_OFF, HV_SCOPE, HV_COUNT };   /* (DEAF: the default, the byte's 0, is the DECK; the scope moved to 6) */
+static int home_range(void) { return ui_home_view >= HV_RANGE && ui_home_view <= HV_RANGE_OFF; }
+static int home_deck(void) { return ui_home_view == HV_DECK; }
 static int home_tracks(void) { return ui_home_view == HV_TRACKS || ui_home_view == HV_LEVELS; }
 static int home_levels(void) { return ui_home_view == HV_LEVELS; }
 enum { RP_CLICK, RP_LEVEL, RP_COUNTIN };
@@ -141,23 +142,25 @@ static uint8_t sync_reload;                  /* engine / preset / project / user
 #define ACC T_THEME                /* values, curves */
 #define VAL(c) ((c) == ui.hot_col && ui.hot_t ? T_ACCENT : T_THEME)   /* the knob just turned: accent */
 #define RATIO(d, v) ((d)->max > (d)->min ? ((int32_t)(v) - (d)->min) * 1000 / ((d)->max - (d)->min) : -1)
-/* layout: header 0..24, four cards 28..72 (57 px at x 3 + 59 c),
- * the panel 76..198 (a SURF area; the graphs live in it), footer 202..240; BG between them */
+/* layout (DEAF: the panel on top, the knobs under it, as the knobs sit under the screen): header 0..24, the panel
+ * 28..150 (a SURF area; the graphs live in it), the four knob cards 154..198 (57 px at x 3 + 59 c), footer 202..240;
+ * BG between them */
 #define Y_HEAD 0
 #define H_HEAD 24
-#define Y_LABEL 28                    /* the cards */
-#define Y_SEP_END 72
+#define Y_LABEL 154                   /* the cards */
+#define Y_SEP_END 198
 #define CARD_W 57
 #define CARD_H 44
 #define CARD_X(c) (3 + 59 * (int32_t)(c))
-#define Y_GRAPH 76                    /* the panel */
+#define Y_GRAPH 28                    /* the panel */
 #define H_GRAPH 122
 #define Y_FOOT 202
 #define H_FOOT 38
-/* MENU > LARGE (large_kind below): on the value pages the cards are tall (28..132) and the panel a strip
- * (136..198); elsewhere (lists, rolls, layers) the layout above, its card labels in M */
+/* MENU > LARGE (large_kind below): on the value pages the panel is a strip (28..90) and the cards tall
+ * (94..198); elsewhere (lists, rolls, layers) the layout above, its card labels in M */
 #define LG_CARD_H 104
-#define LG_Y_GRAPH 136
+#define LG_Y_LABEL 94
+#define LG_Y_GRAPH 28
 #define LG_H_GRAPH 62
 
 static struct {
@@ -176,7 +179,7 @@ static struct {
     uint8_t hot_col, hot_t;      /* column whose knob was just turned (drawn white) */
     uint8_t menu;                /* 0 off, 1 list, 2 about + credits, 3 info (1.2) (HOME held) */
     uint8_t menu_sel;            /* MENU: the row (menu_items.c MI_*; its tab MI_TAB), kept while the device runs */
-    uint8_t menu_row[6];         /* MENU: the row last picked in each tab, from its first (ALGORITHM comes back to it) */
+    uint8_t menu_row[7];         /* MENU: the row last picked in each tab, from its first (ALGORITHM comes back to it) */
     uint16_t menu_scroll;        /* continuous ABOUT + CREDITS position, pixels */
     uint32_t menu_sig, home_t0;  /* HOME press time (btn_hold) */
     uint8_t force;               /* full redraw pending */
@@ -231,12 +234,12 @@ static struct {
 } ui;
 /* DEAF CORAL HOME: the selected track plays CORAL chords (CHRD = CORAL): HOME is CoralFlower's play screen (the chord, its
  * keys, QUANTIZE KEY SCALE GLIDE; ui_graph.c draw_coral_home, ui_draw.c draw_columns, ui_input.c) */
-static int coral_home(void) { return ui.home && TSEL->p[P_CHRD] == CH_CORAL && ui_home_view == HV_SCOPE; }   /* (MENU > DISPLAY > HOME: SCOPE = the CoralFlower screen; RANGE = the zombies) */
+static int coral_home(void) { return ui.home && TSEL->p[P_CHRD] == CH_CORAL && ui_home_view == HV_DECK; }   /* (MENU > DISPLAY > HOME: DECK = the CoralFlower screen on a CHRD CORAL track; RANGE = the zombies) */
 static int coral_ed(void) { return coral_home() && coral_ed_f; }       /* SEL on it: CoralFlower's chord editor (TYPE ADD INV BASS) */
 
 enum { CF_NONE, CF_CLEAR_SEQ, CF_CLEAR_TRK, CF_OVR_PROJ, CF_OVR_USER, CF_LOAD_PAT,
        CF_DEL_ROW, CF_CLEAR_SONG, CF_INIT_SOUND, CF_CLEAR_MOTION, CF_ERASE_USER, CF_ERASE_PROJ, CF_CLEAN_SOUND,
-       CF_CLEAR_ALL, CF_LOAD_PROJ, CF_LEARN_CLEAR };
+       CF_CLEAR_ALL, CF_LOAD_PROJ, CF_LEARN_CLEAR, CF_FEEL };
                                   /* ui.confirm: TOOLS' clears; SAVE over a used slot; a pattern over the user's steps;
                                    * USER ERASE; PROJECT ERASE (1.5.5, #199); CLEAN INIT (1.5.5, #190);
                                    * MENU > SYSTEM > CLEAR ALL (1.8, #266); PROJECT LOAD over changes not saved (1.8) */
@@ -407,6 +410,7 @@ static uint32_t large_kind(void)
 }
 /* the geometry of the page shown: the cards' height, the panel's top and height */
 static uint32_t card_h(void) { return large_kind() == LK_TALL ? LG_CARD_H : CARD_H; }
+static uint32_t card_y(void) { return large_kind() == LK_TALL ? LG_Y_LABEL : Y_LABEL; }
 static uint32_t graph_y(void) { return large_kind() == LK_TALL ? LG_Y_GRAPH : Y_GRAPH; }
 static uint32_t graph_h(void) { return large_kind() == LK_TALL ? LG_H_GRAPH : H_GRAPH; }
 static int large_face_has(const char *s)                /* every glyph of s in the sparse L face */
@@ -851,6 +855,42 @@ static void page_turn(int32_t dir)
     ui.fam_last[fam] = ui.page;
     ui.home = 0;
     page_entered();
+}
+
+/* DEAF ROOMS: the five places the work happens, DECK (HOME), GRID (a drum track's steps) / KEYS (another's roll),
+ * SOUND (the EDIT pages) and MIX (the mixer). HOME held with SELECT turned walks them (ui_input.c); the taps of the
+ * page buttons are as before. room_of: the room the page shown is in, -1 none (SAVE, SCALE, CLOCK ..) */
+static int32_t room_of(void)
+{
+    uint32_t fam;
+    if (ui.home)
+        return 0;
+    fam = cur_page()->fam;
+    return fam == FAM_SEQ ? 1 : fam == FAM_EDIT ? 2 : fam == FAM_TRK && cur_page()->graph == GR_TRK ? 3 : -1;
+}
+static void room_turn(int32_t dir)
+{
+    static const char *const NAME[4] = {"DECK", "GRID", "SOUND", "MIX"};
+    int32_t r = room_of();
+    const char *nm;
+    char m[16];
+    r = r < 0 ? (dir > 0 ? 0 : 3) : (r + (dir > 0 ? 1 : 3)) % 4;
+    coral_ed_f = 0;
+    if (r == 0)
+        go_home();
+    else if (r == 3) {
+        ui.fam_last[FAM_TRK] = 0;                     /* (the family's first, the MIXER) */
+        ui.home = 0;
+        open_family(FAM_TRK);
+    } else {
+        ui.home = 0;                                  /* (open_family: not "the same button again") */
+        ui.page = 0;
+        open_family(r == 1 ? FAM_SEQ : FAM_EDIT);
+    }
+    nm = r == 1 && !drum_track(&trk[song.sel]) ? "KEYS" : NAME[r];
+    str_cpy(m, "ROOM ", 6);
+    str_cpy(m + 5, nm, 8);
+    ui_message(m);
 }
 
 /* ------------------------------------------------------- track setup --- */

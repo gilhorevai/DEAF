@@ -32,7 +32,7 @@ static const char *const PRESET_CAT[16] = {
     "PFPP",                      /* 8 GRAIN: CLOUD PAD, GLITCH, FROZEN, SHIMMER */
     "UUUPUDDPU",                 /* 9 PHYS: BELL TREE, MARIMBA, PLUCK, BOWED METAL, KALIMBA, HAND DRUM, TOMS, DRONE
                                   * STRING, HARP */
-    "DDDDDDDDDDD",               /* 10 DRUM: DRUM KIT; 1.5.6: DEEP KIT, TIGHT KIT, PERC KIT; DEAF: BOOMBAP KIT, TRAP KIT, 808 KIT,
+    "DDDDDDDDDDDD",              /* 10 DRUM: DRUM KIT; 1.5.6: DEEP KIT, TIGHT KIT, PERC KIT; DEAF: BOOMBAP KIT, TRAP KIT, 808 KIT, (TRAP2 KIT last)
                                   * DUST KIT, DRILL KIT, PHONK KIT, SOUL KIT */
     "FFFF",                      /* 11 NOISE: WIND, RAIN, ARCADE, METAL */
     "KUBLPUKUKKUULPUU",          /* 12 FM6: TINE EP, BELL, FM BASS, BRASS, PAD, MARIMBA, ORGAN, PLUCK; DEAF: DUSTY EP, NEO EP, TRAP BELL,
