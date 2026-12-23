@@ -322,6 +322,7 @@ static void head_group(void)
     GFX_HOOK_ALIGN(0, 0, 0, H_HEAD, AL_V, "header text on its middle");
     cv_text(x + 4, HEAD_MY, &AF_M, b, T_THEME);
 }
+static int hfx_window_ok(void);
 static void draw_head(void)
 {
     static int16_t metro_x = -1;                       /* the metronome's ink as drawn (-1: hidden), its beat */
@@ -336,7 +337,7 @@ static void draw_head(void)
                    (ui.msg_t ? str_hash(7u, ui.msg) : ui.layer * 7919u + (uint32_t)layer_locked() * 3u) + (uint32_t)song.g[G_BPM] * 101u + (ui.bpm_t != 0) * 31u +
                    (uint32_t)seq_counting() * 7u + (ui_prefs & PREF_BPM_LOCK) * 4099u +
                    (uint32_t)batt_shown() * 7777u + (chain.running ? (chain.row + 1u) * 104729u : 0u) +
-                   (slot ? str_hash(11u, sl) : 0u) + (uint32_t)midi_lit(song.sel) * 15485863u;   /* (1.5.5) */
+                   (slot ? str_hash(11u, sl) : 0u) + (uint32_t)midi_lit(song.sel) * 15485863u + (uint32_t)hfx_window_ok() * 6553u;   /* (1.5.5; the window's end redraws it) */
     int msg = ui.msg_t || ui.layer;
     int centre = !msg || ui.bpm_t || ui.layer == LAYER_GLO;   /* the BPM being changed: it stays, the message right */
     int32_t rx = HEAD_REC_X;
@@ -1645,6 +1646,12 @@ static void style_apply(void)
 
 static void ui_draw_page(uint32_t counting);
 static uint8_t range_drawn, hfx_grid_view;
+/* the zombies' window in the header (36 x 20 at 46, 3: free of text on the DRUM grid and on the DECK, where the track number is
+ * left and the transport centred) while nothing else owns the header */
+static int hfx_window_ok(void)
+{
+    return (grid_on() || (ui.home && home_deck() && !coral_home())) && !ui.msg_t && !ui.layer && !song.rec && !seq_counting();
+}
 static void ui_draw(void)
 {
     static uint8_t counting;
@@ -1734,7 +1741,7 @@ static void ui_draw_page(uint32_t counting)
         return;
     }
     range_drawn = 0;                                    /* (left RANGE: the next visit draws it anew) */
-    if (!(grid_on() && !ui.msg_t && !ui.layer && !song.rec && !seq_counting()))
+    if (!hfx_window_ok())
         hfx_grid_view = 0;                              /* (the header window is free for text again) */
     if (ui.force)
         draw_frame();
@@ -1757,7 +1764,7 @@ static void ui_draw_page(uint32_t counting)
         ui.help_t--;
     felucca_dbg.stage = 6;
     draw_foot();
-    if (grid_on() && !ui.msg_t && !ui.layer && !song.rec && !seq_counting()) {   /* DEAF: the header's window on the DRUM grid (hud_fx.c) */
+    if (hfx_window_ok()) {                              /* DEAF: the header's window on the DRUM grid and the DECK (hud_fx.c) */
         if (!hfx_grid_view) {
             hud_fx_set(ui_home_view == HV_RANGE_OFF ? HFX_OFF : HFX_AUTO);
             hud_fx_view(HFX_VIEW_GRID);
