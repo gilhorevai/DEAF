@@ -299,16 +299,16 @@ static const char *menu_vname(uint32_t row, uint32_t v)
  * the project's values, as their page knobs set them up to 1.1.5 (voice.c reads TUNE, seq.c events_block ROUT's change);
  * kept with the project (PROJECT SAVE, the autosave), not by settings_save */
 /* FEEL (DEAF, MENU > FEEL): a style in one move, the way a hip-hop session starts: the tempo, the swing, PUMP, and a sound
- * with its pattern on each of the four tracks (T1 drums, T2 bass, T3 keys, T4 lead). Nothing of the project's format
+ * on each of the four tracks as a fresh start has them (T1 the chord keys, T2 the bass under them, T3 the drums, T4 a lead), the bass and the drums with their pattern. The chord track stays a chord track (its CHRD is not touched). Nothing of the project's format
  * changes: it only sets what the user could set by hand (apply_preset_to, pat_load, song.g). Swing is the MPC's:
  * SWG 40 is 58 %, 60 is 62 % (50 + SWG * 0.2). The sounds are looked up by name (a name that is gone: the track keeps
  * its sound), so a preset list that grows does not move them */
 typedef struct { const char *name; uint8_t bpm, swg, pump; uint8_t eng[NTRK]; const char *snd[NTRK]; } feel_t;
 static const feel_t FEELS[MI_FEELS] = {
-    {"TRAP", 140, 0, 0, {ENGI_DRUM, 0, 0, 0}, {"TRAP KIT", "808 BASS", "SOFT PAD", "WEST LEAD"}},
-    {"BOOM BAP", 90, 40, 0, {ENGI_DRUM, 0, 0, 0}, {"BOOMBAP KIT", "BOOM BASS", "DUST KEYS", "SOUL BRASS"}},
-    {"LO-FI", 78, 60, 3, {ENGI_DRUM, 0, 0, 0}, {"DUST KIT", "BOOM BASS", "DUST KEYS", "DUST PAD"}},
-    {"DRILL", 142, 0, 0, {ENGI_DRUM, 0, 0, 0}, {"DRILL KIT", "808 GLIDE", "DUST PAD", "TRAP PLUCK"}},
+    {"TRAP", 140, 0, 0, {0, 0, ENGI_DRUM, 0}, {"SOFT PAD", "808 BASS", "TRAP KIT", "WEST LEAD"}},
+    {"BOOM BAP", 90, 40, 0, {0, 0, ENGI_DRUM, 0}, {"DUST KEYS", "BOOM BASS", "BOOMBAP KIT", "SOUL BRASS"}},
+    {"LO-FI", 78, 60, 3, {0, 0, ENGI_DRUM, 0}, {"DUST KEYS", "BOOM BASS", "DUST KIT", "DUST PAD"}},
+    {"DRILL", 142, 0, 0, {0, 0, ENGI_DRUM, 0}, {"DUST PAD", "808 GLIDE", "DRILL KIT", "TRAP PLUCK"}},
 };
 static void feel_apply(uint32_t style)
 {
@@ -324,7 +324,7 @@ static void feel_apply(uint32_t style)
         if (t->eng_req != f->eng[i])
             set_engine_of(t, f->eng[i]);
         apply_preset_to(t, k);
-        if (i < 2u && e->presets[k].pat && e->presets[k].pat <= NPATTERNS)   /* the drums and the bass bring their pattern */
+        if ((i == 1u || i == 2u) && e->presets[k].pat && e->presets[k].pat <= NPATTERNS)   /* the bass (T2) and the drums (T3) bring their pattern */
             pat_load(t, (uint32_t)e->presets[k].pat - 1u);
     }
     song.g[G_BPM] = f->bpm;

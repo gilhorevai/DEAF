@@ -1658,7 +1658,7 @@ static int test_display_preferences(void)
  * same tab and row; the tabs slide with ANIM ON (only their strip drawn again), snap with ANIM OFF */
 static void wdt_ms(void) { fm1_ms++; }
 static void wdt_key(void) { fm1_ms++; if (fm1_ms % 50u == 0u) fm1_in.notes = 1u; }   /* a key pressed after a moment */
-/* DEAF FEEL: MENU > FEEL, OCT+ asks, OCT+ again sets the tempo, the swing, PUMP and a sound with its pattern on T1..T4 */
+/* DEAF FEEL: MENU > FEEL, OCT+ asks, OCT+ again sets the tempo, the swing, PUMP and a sound on T1..T4 (the bass and the drums with their pattern) */
 static int test_feel(void)
 {
     int bad = 0, ok;
@@ -1674,16 +1674,23 @@ static int test_feel(void)
     bad += check("FEEL: OCT+ on TRAP (the first row) asks first, OCT- changes nothing", ok);
     ui.menu_sel = MI_FEEL0; ui.menu = 1;
     press(B_OCTUP); press(B_OCTUP);
-    ok = ui.confirm == CF_NONE && song.g[G_BPM] == 140 && song.g[G_SWING] == 0 && trk[0].eng_req == ENGI_DRUM &&
-         str_eq(ENG_DRUM.presets[trk[0].preset].name, "TRAP KIT") && str_eq(ENG_ANALOG.presets[trk[1].preset].name, "808 BASS") &&
-         !seq_is_empty(&trk[0]) && !seq_is_empty(&trk[1]);
-    bad += check("FEEL TRAP: 140 BPM, no swing, TRAP KIT with its pattern on T1, 808 BASS on T2", ok);
-    feel_apply(1);
-    ok = song.g[G_BPM] == 90 && song.g[G_SWING] == 40 && str_eq(ENG_DRUM.presets[trk[0].preset].name, "BOOMBAP KIT") &&
-         str_eq(ENG_ANALOG.presets[trk[1].preset].name, "BOOM BASS") && str_eq(ENG_ANALOG.presets[trk[2].preset].name, "DUST KEYS");
-    bad += check("FEEL BOOM BAP: 90 BPM, 58 % swing, BOOMBAP KIT, BOOM BASS, DUST KEYS", ok);
+    ok = ui.confirm == CF_NONE && song.g[G_BPM] == 140 && song.g[G_SWING] == 0 && trk[2].eng_req == ENGI_DRUM &&
+         str_eq(ENG_DRUM.presets[trk[2].preset].name, "TRAP KIT") && str_eq(ENG_ANALOG.presets[trk[1].preset].name, "808 BASS") &&
+         !seq_is_empty(&trk[2]) && !seq_is_empty(&trk[1]);
+    bad += check("FEEL TRAP: 140 BPM, no swing, TRAP KIT with its pattern on T3, 808 BASS with its pattern on T2", ok);
+    {   /* the tracks keep their jobs: a chord track stays a chord track, the bass stays T2, the drums T3 (a fresh start's) */
+        trk[0].p[P_CHRD] = CH_CORAL; trk[0].p[P_VOIC] = VC_BASS;
+        song.sel = 0;
+        feel_apply(1);
+        ok = trk[0].p[P_CHRD] == CH_CORAL && trk[0].p[P_VOIC] == VC_BASS && song.sel == 0u && trk[0].eng_req != ENGI_DRUM &&
+             trk[1].eng_req != ENGI_DRUM && trk[2].eng_req == ENGI_DRUM && trk[3].eng_req != ENGI_DRUM;
+        bad += check("FEEL keeps the layout of a fresh start: T1 chords (CORAL kept, still selected), T2 bass, T3 drums, T4 lead", ok);
+    }
+    ok = song.g[G_BPM] == 90 && song.g[G_SWING] == 40 && str_eq(ENG_DRUM.presets[trk[2].preset].name, "BOOMBAP KIT") &&
+         str_eq(ENG_ANALOG.presets[trk[1].preset].name, "BOOM BASS") && str_eq(ENG_ANALOG.presets[trk[0].preset].name, "DUST KEYS");
+    bad += check("FEEL BOOM BAP: 90 BPM, 58 % swing, BOOMBAP KIT on T3, BOOM BASS on T2, DUST KEYS on T1", ok);
     feel_apply(2);
-    ok = song.g[G_BPM] == 78 && song.g[G_SWING] == 60 && pump_depth_c == 3u && str_eq(ENG_DRUM.presets[trk[0].preset].name, "DUST KIT");
+    ok = song.g[G_BPM] == 78 && song.g[G_SWING] == 60 && pump_depth_c == 3u && str_eq(ENG_DRUM.presets[trk[2].preset].name, "DUST KIT");
     feel_apply(3);
     ok &= song.g[G_BPM] == 142 && pump_depth_c == 0u && str_eq(ENG_ANALOG.presets[trk[1].preset].name, "808 GLIDE");
     for (i = 0; i < 4u; i++) ok &= str_eq(MI_NAME[MI_FEEL0 + i], NAME[i]) && str_eq(FEELS[i].name, NAME[i]);
@@ -1691,19 +1698,19 @@ static int test_feel(void)
     {   /* DEAF 16 LEVELS (MENU > DEAF): a DRUM track's keys are one lane, softer to the left, harder to the right */
         uint32_t v0 = 0, v1 = 0, nn = 0, j, key;
         feel_apply(0);
-        song.sel = 0;
+        song.sel = 2;
         for (key = 0; key < 2u; key++) {
             uint32_t mask = key ? 1u << 26 : 1u;
             levels_c = 0;
             if (!key) {                                   /* OFF: key 0 is its own note, not the snare's */
                 host_notes = fm1_in.notes = 1u; frame(); events_block(CTL); frame();
-                for (j = 0; j < NVOICE; j++) if (trk[0].v[j].active && trk[0].v[j].note == 38u) nn++;
+                for (j = 0; j < NVOICE; j++) if (trk[2].v[j].active && trk[2].v[j].note == 38u) nn++;
                 host_notes = fm1_in.notes = 0; frame(); events_block(CTL); frame();
             }
             levels_c = 2;                                 /* SNARE */
             host_notes = fm1_in.notes = mask; frame(); events_block(CTL); frame();
             for (j = 0; j < NVOICE; j++)
-                if (trk[0].v[j].active && trk[0].v[j].note == 38u) { if (key) v1 = trk[0].v[j].vel; else v0 = trk[0].v[j].vel; }
+                if (trk[2].v[j].active && trk[2].v[j].note == 38u) { if (key) v1 = trk[2].v[j].vel; else v0 = trk[2].v[j].vel; }
             host_notes = fm1_in.notes = 0; frame(); events_block(CTL); frame();
         }
         levels_c = 0;

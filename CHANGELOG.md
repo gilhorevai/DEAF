@@ -4,6 +4,7 @@
 
 New:
 
+- FEEL keeps a fresh start's tracks: T1 the chord sound (CORAL stays on), T2 the bass, T3 the drums, T4 a lead; the bass and the drums bring their pattern. (It put the drums on T1 and so replaced the chord track.)
 - New frame: the panel is on top and the four knob cards sit under it (as the knobs sit under the screen), the footer below. The header shows the swing next to the tempo (the bar number while playing).
 - ROOMS: hold HOME and turn SELECT to walk DECK, GRID (KEYS on a melodic track), SOUND and MIX. HOME's own taps are as before.
 - Every knob card wears a bar on its left edge (the theme colour, the accent while the knob turns), on every screen and in LARGE.
